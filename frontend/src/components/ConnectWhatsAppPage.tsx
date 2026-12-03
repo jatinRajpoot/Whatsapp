@@ -13,7 +13,6 @@ import {
   Phone,
   QrCode,
   RefreshCw,
-  ShieldAlert,
   ShieldCheck,
   UserCheck,
 } from "lucide-react";
@@ -48,6 +47,69 @@ function CountryFlagBadge({ colors, code }: { colors: string[]; code: string }) 
   );
 }
 
+function DemoQrMatrix({ seed }: { seed: number }) {
+  const size = 25;
+  const cells: { x: number; y: number }[] = [];
+
+  const isFinder = (r: number, c: number) => {
+    const inTopLeft = r < 7 && c < 7;
+    const inTopRight = r < 7 && c >= size - 7;
+    const inBottomLeft = r >= size - 7 && c < 7;
+    return inTopLeft || inTopRight || inBottomLeft;
+  };
+
+  const isFinderFilled = (r: number, c: number) => {
+    const localR = r >= size - 7 ? r - (size - 7) : r;
+    const localC = c >= size - 7 ? c - (size - 7) : c;
+    if (localR === 0 || localR === 6 || localC === 0 || localC === 6) return true;
+    if (localR >= 2 && localR <= 4 && localC >= 2 && localC <= 4) return true;
+    return false;
+  };
+
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      // Keep center clear for WhatsApp badge
+      if (r >= 9 && r <= 15 && c >= 9 && c <= 15) continue;
+      if (isFinder(r, c)) {
+        if (isFinderFilled(r, c)) cells.push({ x: c, y: r });
+      } else {
+        const hash = ((r * 31 + c * 17 + seed * 13) * 2654435761) >>> 0;
+        if (hash % 10 < 5) cells.push({ x: c, y: r });
+      }
+    }
+  }
+
+  return (
+    <div className="relative p-3.5 bg-white rounded-2xl border border-[#E9EDEF] shadow-sm inline-flex items-center justify-center">
+      <svg
+        width="200"
+        height="200"
+        viewBox={`0 0 ${size} ${size}`}
+        className="block"
+        aria-label="WhatsApp Sandbox QR Code"
+      >
+        <rect width={size} height={size} fill="#FFFFFF" />
+        {cells.map((cell, idx) => (
+          <rect
+            key={idx}
+            x={cell.x}
+            y={cell.y}
+            width="0.92"
+            height="0.92"
+            rx="0.18"
+            fill="#111B21"
+          />
+        ))}
+      </svg>
+      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+        <div className="w-12 h-12 rounded-full bg-white shadow-md flex items-center justify-center border border-[#E9EDEF]">
+          <WhatsAppBrandLogo size={30} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function ConnectWhatsAppPage({ initialMode = "login" }: { initialMode?: "login" | "register" }) {
   const router = useRouter();
   const [authTab, setAuthTab] = useState<"login" | "register">(initialMode);
@@ -78,8 +140,10 @@ export function ConnectWhatsAppPage({ initialMode = "login" }: { initialMode?: "
     text: string;
   } | null>(null);
 
-  // QR info countdown (honest policy refresh indicator, no fake QR code generated)
+  // QR countdown & seed for Demo QR preview
   const [qrCheckTime, setQrCheckTime] = useState(45);
+  const [qrSeed, setQrSeed] = useState(1);
+  const [qrScanned, setQrScanned] = useState(false);
 
   useEffect(() => {
     const token = getAuthToken();
@@ -100,7 +164,13 @@ export function ConnectWhatsAppPage({ initialMode = "login" }: { initialMode?: "
   useEffect(() => {
     if (connectMethod !== "qr") return;
     const t = setInterval(() => {
-      setQrCheckTime((prev) => (prev <= 1 ? 45 : prev - 1));
+      setQrCheckTime((prev) => {
+        if (prev <= 1) {
+          setQrSeed((s) => s + 1);
+          return 45;
+        }
+        return prev - 1;
+      });
     }, 1000);
     return () => clearInterval(t);
   }, [connectMethod]);
@@ -634,58 +704,74 @@ export function ConnectWhatsAppPage({ initialMode = "login" }: { initialMode?: "
                   </div>
                 </div>
               ) : (
-                /* OPTION B: QR CODE LOGIN (HONEST PROVIDER COMPLIANCE VIEW) */
+                /* OPTION B: QR CODE LOGIN (DEMO SANDBOX QR + CLOUD API GUIDANCE) */
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
                   <div className="lg:col-span-5 flex flex-col items-center justify-center p-6 rounded-xl bg-[#F8F9FA] border border-[#E9EDEF] text-center">
-                    <div className="w-44 h-44 rounded-xl bg-white border-2 border-dashed border-[#CBD5E1] flex flex-col items-center justify-center p-4">
-                      <ShieldAlert className="w-10 h-10 text-amber-600 mb-2" />
-                      <div className="text-xs font-semibold text-[#111B21]">
-                        QR Linking Unavailable on Official Cloud API
-                      </div>
+                    <div className="mb-2 px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-800">
+                      Demo Sandbox QR Preview
                     </div>
+                    <DemoQrMatrix seed={qrSeed} />
                     <div className="mt-4 flex items-center gap-2 text-xs text-[#667781]">
-                      <span>Provider status check window: {qrCheckTime}s</span>
+                      <span>QR refreshes in {qrCheckTime}s</span>
                       <button
                         type="button"
-                        onClick={() => setQrCheckTime(45)}
-                        className="p-1 rounded hover:bg-[#E9EDEF] text-[#075E54]"
-                        title="Refresh status"
+                        onClick={() => {
+                          setQrSeed((s) => s + 1);
+                          setQrCheckTime(45);
+                        }}
+                        className="p-1.5 rounded-md hover:bg-[#E9EDEF] text-[#075E54] flex items-center gap-1 font-medium"
+                        title="Refresh QR code"
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Refresh</span>
                       </button>
                     </div>
-                    <div className="mt-2 px-3 py-1 rounded-full bg-amber-50 text-amber-700 text-xs font-semibold">
-                      Status: Not Connected
+                    <div
+                      className={`mt-2 px-3 py-1 rounded-full text-xs font-semibold ${
+                        qrScanned
+                          ? "bg-[#E7FCE3] text-[#075E54]"
+                          : "bg-amber-50 text-amber-700"
+                      }`}
+                    >
+                      {qrScanned
+                        ? "Demo Sandbox Connected — Redirecting..."
+                        : "Waiting for connection..."}
                     </div>
                   </div>
 
                   <div className="lg:col-span-7 space-y-4">
                     <h2 className="text-lg font-semibold text-[#111B21]">
-                      Why Linked Devices QR Login Is Not Simulated Here
+                      Link Using WhatsApp Linked Devices (Demo Preview)
                     </h2>
-                    <p className="text-sm text-[#54656F] leading-relaxed">
-                      This platform integrates exclusively with the <strong>official Meta WhatsApp Business Platform (Cloud API)</strong>. Meta Cloud API does not support scanning a WhatsApp Web Linked Devices QR code—that mechanism requires unofficial browser-session automation, which is prohibited here and against Meta terms.
-                    </p>
-                    <div className="p-4 rounded-xl bg-[#F0F2F5] border border-[#E9EDEF] text-xs text-[#111B21] space-y-1.5">
-                      <div className="font-semibold">Supported Official Onboarding Methods:</div>
-                      <div>1. Phone Number ID + WABA ID + Permanent System User Token</div>
-                      <div>2. Official Meta Cloud API SMS/Voice OTP Verification (in Phone Number tab)</div>
-                      <div>3. Demo Sandbox Mode for evaluating all messaging and automation features</div>
+                    <ol className="text-sm text-[#54656F] space-y-2 list-decimal list-inside">
+                      <li>Open WhatsApp on your phone.</li>
+                      <li>Tap <strong>Menu</strong> or <strong>Settings</strong> and select <strong>Linked Devices</strong>.</li>
+                      <li>Tap <strong>Link a device</strong> and point your phone at this screen.</li>
+                    </ol>
+                    <div className="p-3.5 rounded-xl bg-[#F0F2F5] border border-[#E9EDEF] text-xs text-[#54656F] leading-relaxed">
+                      <strong className="text-[#111B21]">Note:</strong> This QR is for Demo Sandbox preview. For production messaging over the official Meta WhatsApp Cloud API, connect via <strong>Phone Number & Meta Cloud API</strong>.
                     </div>
                     <div className="flex flex-wrap gap-3 pt-1">
                       <button
                         type="button"
-                        onClick={() => setConnectMethod("phone")}
-                        className="px-5 py-2.5 rounded-lg bg-[#075E54] hover:bg-[#064e46] text-white text-sm font-semibold"
+                        disabled={connectLoading}
+                        onClick={() => {
+                          setQrScanned(true);
+                          setTimeout(() => {
+                            handleEnterDemoSandbox();
+                          }, 550);
+                        }}
+                        className="px-5 py-2.5 rounded-lg bg-[#25D366] hover:bg-[#1ebe5d] text-[#111B21] text-sm font-semibold flex items-center gap-2"
                       >
-                        Switch to Phone Number & Meta Cloud API
+                        <QrCode className="w-4 h-4" />
+                        <span>Simulate Demo QR Scan & Connect</span>
                       </button>
                       <button
                         type="button"
-                        onClick={handleEnterDemoSandbox}
+                        onClick={() => setConnectMethod("phone")}
                         className="px-5 py-2.5 rounded-lg border border-[#D1D7DB] bg-white hover:bg-[#F0F2F5] text-[#111B21] text-sm font-medium"
                       >
-                        Explore in Demo Sandbox Mode
+                        Use Phone Number / Meta API
                       </button>
                     </div>
                   </div>

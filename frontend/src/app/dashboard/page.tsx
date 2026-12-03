@@ -39,6 +39,7 @@ export default function DashboardPage() {
   const [templates, setTemplates] = useState<Template[]>([]);
   const [settings, setSettings] = useState<IntegrationSettings | null>(null);
   const [bootLoading, setBootLoading] = useState(true);
+  const [loadProgress, setLoadProgress] = useState(0);
   const [bootError, setBootError] = useState<string | null>(null);
   const [socket, setSocket] = useState<Socket | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -76,29 +77,45 @@ export default function DashboardPage() {
 
   const bootstrap = useCallback(async () => {
     setBootLoading(true);
+    setLoadProgress(8);
     setBootError(null);
     const token = getAuthToken();
     if (!token) {
       router.replace("/connect");
       return;
     }
+
+    const progressTimer = setInterval(() => {
+      setLoadProgress((prev) => (prev < 88 ? prev + 7 : prev));
+    }, 85);
+
     try {
       const authRes = await apiRequest<{ authenticated: boolean; user: UserAccount }>(
         "/api/auth/me"
       );
       if (!authRes.authenticated || !authRes.user) {
+        clearInterval(progressTimer);
         clearAuthToken();
         router.replace("/connect");
         return;
       }
       setUser(authRes.user);
+      setLoadProgress((prev) => Math.max(prev, 55));
       await Promise.all([
         loadConversations(),
         loadContacts(),
         loadTemplates(),
         loadSettings(),
       ]);
+      clearInterval(progressTimer);
+      setLoadProgress(100);
+      await new Promise((resolve) => setTimeout(resolve, 420));
+      notify(
+        "success",
+        `Welcome back, ${authRes.user.name}. Your conversations and automation workflows are ready.`
+      );
     } catch (err: any) {
+      clearInterval(progressTimer);
       if (String(err.message).toLowerCase().includes("authentication")) {
         clearAuthToken();
         router.replace("/connect");
@@ -106,9 +123,10 @@ export default function DashboardPage() {
       }
       setBootError(err.message || "Unable to load workspace");
     } finally {
+      clearInterval(progressTimer);
       setBootLoading(false);
     }
-  }, [loadConversations, loadContacts, loadTemplates, loadSettings, router]);
+  }, [loadConversations, loadContacts, loadTemplates, loadSettings, notify, router]);
 
   useEffect(() => {
     bootstrap();
@@ -173,14 +191,66 @@ export default function DashboardPage() {
   };
 
   if (bootLoading) {
+    const clampedPct = Math.min(100, Math.max(0, Math.round(loadProgress)));
     return (
-      <div className="h-screen w-screen flex flex-col items-center justify-center bg-[#F0F2F5] gap-4">
-        <WhatsAppBrandLogo size={48} />
-        <div className="w-48 h-1 rounded-full bg-[#E9EDEF] overflow-hidden">
-          <div className="h-full w-1/2 bg-[#25D366] animate-pulse rounded-full" />
-        </div>
-        <div className="text-xs font-medium text-[#667781]">
-          Loading WhatsApp Business Workspace...
+      <div className="h-screen w-screen flex flex-col items-center justify-center bg-[#F0F2F5] px-6 text-center">
+        <div className="w-full max-w-md bg-white rounded-2xl border border-[#E9EDEF] shadow-lg p-8 flex flex-col items-center">
+          <WhatsAppBrandLogo size={54} />
+
+          <h2 className="mt-5 text-lg font-semibold text-[#111B21]">
+            Welcome to WhatsApp Business Automation
+          </h2>
+          <p className="mt-1.5 text-xs text-[#667781] leading-relaxed">
+            Preparing your unified customer inbox, automation workflows, and real-time analytics.
+          </p>
+
+          {/* Animated Zigzag Flow Line */}
+          <div className="w-full mt-6 mb-3 overflow-hidden">
+            <svg
+              viewBox="0 0 320 26"
+              className="w-full h-6"
+              aria-hidden="true"
+            >
+              <path
+                d="M 4 13 L 22 4 L 40 22 L 58 4 L 76 22 L 94 4 L 112 22 L 130 4 L 148 22 L 166 4 L 184 22 L 202 4 L 220 22 L 238 4 L 256 22 L 274 4 L 292 22 L 316 13"
+                fill="none"
+                stroke="#E9EDEF"
+                strokeWidth="3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M 4 13 L 22 4 L 40 22 L 58 4 L 76 22 L 94 4 L 112 22 L 130 4 L 148 22 L 166 4 L 184 22 L 202 4 L 220 22 L 238 4 L 256 22 L 274 4 L 292 22 L 316 13"
+                fill="none"
+                stroke="#25D366"
+                strokeWidth="3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="animate-zigzag-flow"
+                style={{
+                  clipPath: `inset(0 ${100 - clampedPct}% 0 0)`,
+                  transition: "clip-path 120ms linear",
+                }}
+              />
+            </svg>
+          </div>
+
+          {/* Full 0-100% Progress Bar */}
+          <div className="w-full h-2 rounded-full bg-[#E9EDEF] overflow-hidden">
+            <div
+              className="h-full bg-[#25D366] rounded-full transition-all duration-150 ease-out"
+              style={{ width: `${clampedPct}%` }}
+            />
+          </div>
+
+          <div className="mt-3 w-full flex items-center justify-between text-xs font-medium">
+            <span className="text-[#111B21]">Loading your chats...</span>
+            <span className="text-[#075E54] font-semibold tabular-nums">{clampedPct}%</span>
+          </div>
+
+          <div className="mt-5 pt-4 border-t border-[#F0F2F5] w-full text-[11px] text-[#667781]">
+            End-to-end encrypted workspace session
+          </div>
         </div>
       </div>
     );
