@@ -46,17 +46,3 @@
   background-image: radial-gradient(#d1d7db 1px, transparent 1px);
   background-size: 20px 20px;
 }
-
-@keyframes zigzagFlow {
-  0% {
-    stroke-dashoffset: 48;
-  }
-  100% {
-    stroke-dashoffset: 0;
-  }
-}
-
-.animate-zigzag-flow {
-  stroke-dasharray: 12 6;
-  animation: zigzagFlow 0.9s linear infinite;
-}

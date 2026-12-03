@@ -204,39 +204,8 @@ export default function DashboardPage() {
             Preparing your unified customer inbox, automation workflows, and real-time analytics.
           </p>
 
-          {/* Animated Zigzag Flow Line */}
-          <div className="w-full mt-6 mb-3 overflow-hidden">
-            <svg
-              viewBox="0 0 320 26"
-              className="w-full h-6"
-              aria-hidden="true"
-            >
-              <path
-                d="M 4 13 L 22 4 L 40 22 L 58 4 L 76 22 L 94 4 L 112 22 L 130 4 L 148 22 L 166 4 L 184 22 L 202 4 L 220 22 L 238 4 L 256 22 L 274 4 L 292 22 L 316 13"
-                fill="none"
-                stroke="#E9EDEF"
-                strokeWidth="3"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M 4 13 L 22 4 L 40 22 L 58 4 L 76 22 L 94 4 L 112 22 L 130 4 L 148 22 L 166 4 L 184 22 L 202 4 L 220 22 L 238 4 L 256 22 L 274 4 L 292 22 L 316 13"
-                fill="none"
-                stroke="#25D366"
-                strokeWidth="3"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="animate-zigzag-flow"
-                style={{
-                  clipPath: `inset(0 ${100 - clampedPct}% 0 0)`,
-                  transition: "clip-path 120ms linear",
-                }}
-              />
-            </svg>
-          </div>
-
           {/* Full 0-100% Progress Bar */}
-          <div className="w-full h-2 rounded-full bg-[#E9EDEF] overflow-hidden">
+          <div className="w-full mt-6 h-2.5 rounded-full bg-[#E9EDEF] overflow-hidden">
             <div
               className="h-full bg-[#25D366] rounded-full transition-all duration-150 ease-out"
               style={{ width: `${clampedPct}%` }}

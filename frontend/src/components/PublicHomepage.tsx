@@ -89,11 +89,13 @@ export function PublicHomepage({ isAuthenticated }: PublicHomepageProps) {
 
   return (
     <div
-      className="min-h-screen bg-[#FCF5EB] text-[#111B21] flex flex-col"
+      className="min-h-screen bg-[#F8F4EC] text-[#111B21] flex flex-col"
       style={{
         backgroundImage: "url('/wa-home-bg.svg')",
-        backgroundRepeat: "repeat",
-        backgroundSize: "320px 320px",
+        backgroundRepeat: "no-repeat",
+        backgroundSize: "cover",
+        backgroundPosition: "center top",
+        backgroundAttachment: "fixed",
       }}
     >
       {/* HEADER */}
@@ -205,7 +207,7 @@ export function PublicHomepage({ isAuthenticated }: PublicHomepageProps) {
       {/* HERO SECTION */}
       <section
         id="home"
-        className="pt-10 pb-16 sm:pt-14 sm:pb-24 px-4 sm:px-6 lg:px-8 bg-[#FCF5EB]/85 backdrop-blur-[1px]"
+        className="pt-10 pb-16 sm:pt-14 sm:pb-24 px-4 sm:px-6 lg:px-8"
       >
         <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
           <div className="lg:col-span-6 space-y-6">
@@ -466,7 +468,7 @@ export function PublicHomepage({ isAuthenticated }: PublicHomepageProps) {
 
       {/* PRICING PLANS */}
       <section
-        className="py-16 sm:py-20 bg-[#FCF5EB]/90 px-4 sm:px-6 lg:px-8"
+        className="py-16 sm:py-20 bg-transparent px-4 sm:px-6 lg:px-8"
       >
         <div className="max-w-7xl mx-auto">
           <div className="text-center max-w-2xl mx-auto mb-12">

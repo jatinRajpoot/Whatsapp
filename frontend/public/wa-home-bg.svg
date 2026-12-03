@@ -1,49 +1,47 @@
-<svg width="320" height="320" viewBox="0 0 320 320" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <rect width="320" height="320" fill="#FCF5EB"/>
-  <g stroke="#D9CEBC" stroke-width="1.35" stroke-opacity="0.55" fill="none">
-    <!-- Chat bubbles -->
-    <rect x="24" y="28" width="44" height="30" rx="8"/>
-    <path d="M32 58L24 68L40 58"/>
-    <line x1="34" y1="39" x2="58" y2="39"/>
-    <line x1="34" y1="47" x2="50" y2="47"/>
+<svg width="1440" height="800" viewBox="0 0 1440 800" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="1440" height="800" fill="#F8F4EC"/>
+  <!-- Soft architectural curves -->
+  <path d="M0 540C320 430 620 650 960 510C1180 420 1340 460 1440 500V800H0V540Z" fill="#E9F7EE"/>
+  <path d="M0 640C380 560 760 720 1120 600C1280 545 1380 570 1440 600V800H0V640Z" fill="#DCF2E4"/>
+  <circle cx="1180" cy="140" r="210" fill="#E7FCE3" fill-opacity="0.7"/>
+  <circle cx="160" cy="160" r="140" fill="#EFEAE2" fill-opacity="0.85"/>
 
-    <!-- Verified badge circle -->
-    <circle cx="144" cy="48" r="18"/>
-    <path d="M136 48L142 54L153 42"/>
+  <!-- Subtle WhatsApp messaging & automation vector motifs -->
+  <g stroke="#075E54" stroke-width="1.6" stroke-opacity="0.18" fill="none">
+    <!-- Left chat bubble -->
+    <rect x="64" y="96" width="68" height="44" rx="12"/>
+    <path d="M76 140L64 156L88 140"/>
+    <line x1="80" y1="112" x2="116" y2="112"/>
+    <line x1="80" y1="124" x2="104" y2="124"/>
 
-    <!-- Workflow nodes -->
-    <rect x="218" y="26" width="32" height="20" rx="5"/>
-    <rect x="266" y="64" width="32" height="20" rx="5"/>
-    <path d="M250 36C258 36 258 74 266 74"/>
+    <!-- Top center check emblem -->
+    <circle cx="480" cy="110" r="24"/>
+    <path d="M469 110L477 118L492 101"/>
 
-    <!-- Phone handset outline -->
-    <path d="M74 134C74 126 80 120 88 120H94L98 134L91 139C94 146 100 152 107 155L112 148L126 152V158C126 166 120 172 112 172C91 172 74 155 74 134Z"/>
+    <!-- Automation flow nodes -->
+    <rect x="740" y="78" width="52" height="30" rx="7"/>
+    <rect x="836" y="132" width="52" height="30" rx="7"/>
+    <path d="M792 93C814 93 814 147 836 147"/>
 
-    <!-- Signal arcs -->
-    <circle cx="196" cy="144" r="7"/>
-    <path d="M182 130C190 122 202 122 210 130"/>
-    <path d="M174 122C186 110 206 110 218 122"/>
+    <!-- Right signal arcs -->
+    <circle cx="1290" cy="160" r="10"/>
+    <path d="M1268 138C1280 126 1300 126 1312 138"/>
+    <path d="M1256 126C1275 107 1305 107 1324 126"/>
 
-    <!-- Analytics bars -->
-    <rect x="252" y="138" width="8" height="24" rx="2"/>
-    <rect x="266" y="128" width="8" height="34" rx="2"/>
-    <rect x="280" y="118" width="8" height="44" rx="2"/>
+    <!-- Lower-left double tick -->
+    <path d="M160 610L172 622L196 596"/>
+    <path d="M174 610L186 622L210 596"/>
 
-    <!-- Template card -->
-    <rect x="26" y="218" width="54" height="38" rx="6"/>
-    <line x1="36" y1="230" x2="70" y2="230"/>
-    <line x1="36" y1="238" x2="62" y2="238"/>
-    <line x1="36" y1="246" x2="54" y2="246"/>
+    <!-- Lower-center analytics bars -->
+    <rect x="540" y="640" width="12" height="36" rx="3"/>
+    <rect x="560" y="624" width="12" height="52" rx="3"/>
+    <rect x="580" y="608" width="12" height="68" rx="3"/>
 
-    <!-- Double tick emblem -->
-    <path d="M126 244L134 252L150 234"/>
-    <path d="M136 244L144 252L160 234"/>
-
-    <!-- Connected network -->
-    <circle cx="232" cy="236" r="10"/>
-    <circle cx="282" cy="222" r="8"/>
-    <circle cx="276" cy="272" r="8"/>
-    <line x1="241" y1="233" x2="274" y2="224"/>
-    <line x1="240" y1="243" x2="269" y2="266"/>
+    <!-- Lower-right network nodes -->
+    <circle cx="1140" cy="610" r="14"/>
+    <circle cx="1220" cy="580" r="11"/>
+    <circle cx="1210" cy="665" r="11"/>
+    <line x1="1153" y1="605" x2="1209" y2="584"/>
+    <line x1="1152" y1="618" x2="1201" y2="658"/>
   </g>
 </svg>
