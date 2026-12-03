@@ -1,0 +1,47 @@
+<svg width="1440" height="800" viewBox="0 0 1440 800" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="1440" height="800" fill="#F8F4EC"/>
+  <!-- Soft architectural curves -->
+  <path d="M0 540C320 430 620 650 960 510C1180 420 1340 460 1440 500V800H0V540Z" fill="#E9F7EE"/>
+  <path d="M0 640C380 560 760 720 1120 600C1280 545 1380 570 1440 600V800H0V640Z" fill="#DCF2E4"/>
+  <circle cx="1180" cy="140" r="210" fill="#E7FCE3" fill-opacity="0.7"/>
+  <circle cx="160" cy="160" r="140" fill="#EFEAE2" fill-opacity="0.85"/>
+
+  <!-- Subtle WhatsApp messaging & automation vector motifs -->
+  <g stroke="#075E54" stroke-width="1.6" stroke-opacity="0.18" fill="none">
+    <!-- Left chat bubble -->
+    <rect x="64" y="96" width="68" height="44" rx="12"/>
+    <path d="M76 140L64 156L88 140"/>
+    <line x1="80" y1="112" x2="116" y2="112"/>
+    <line x1="80" y1="124" x2="104" y2="124"/>
+
+    <!-- Top center check emblem -->
+    <circle cx="480" cy="110" r="24"/>
+    <path d="M469 110L477 118L492 101"/>
+
+    <!-- Automation flow nodes -->
+    <rect x="740" y="78" width="52" height="30" rx="7"/>
+    <rect x="836" y="132" width="52" height="30" rx="7"/>
+    <path d="M792 93C814 93 814 147 836 147"/>
+
+    <!-- Right signal arcs -->
+    <circle cx="1290" cy="160" r="10"/>
+    <path d="M1268 138C1280 126 1300 126 1312 138"/>
+    <path d="M1256 126C1275 107 1305 107 1324 126"/>
+
+    <!-- Lower-left double tick -->
+    <path d="M160 610L172 622L196 596"/>
+    <path d="M174 610L186 622L210 596"/>
+
+    <!-- Lower-center analytics bars -->
+    <rect x="540" y="640" width="12" height="36" rx="3"/>
+    <rect x="560" y="624" width="12" height="52" rx="3"/>
+    <rect x="580" y="608" width="12" height="68" rx="3"/>
+
+    <!-- Lower-right network nodes -->
+    <circle cx="1140" cy="610" r="14"/>
+    <circle cx="1220" cy="580" r="11"/>
+    <circle cx="1210" cy="665" r="11"/>
+    <line x1="1153" y1="605" x2="1209" y2="584"/>
+    <line x1="1152" y1="618" x2="1201" y2="658"/>
+  </g>
+</svg>
