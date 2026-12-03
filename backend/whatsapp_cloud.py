@@ -1,8 +1,10 @@
+import hashlib
+import hmac
 import requests
 
 
 class WhatsAppCloudClient:
-    """Client for Meta WhatsApp Cloud API (Graph API)."""
+    """Client for Meta WhatsApp Cloud API & Meta App Graph API."""
 
     def __init__(self, phone_number_id: str, access_token: str, api_version: str = "v20.0"):
         self.phone_number_id = (phone_number_id or "").strip()
@@ -16,6 +18,109 @@ class WhatsAppCloudClient:
             and bool(self.access_token)
             and not self.access_token.startswith("demo_")
         )
+
+    @staticmethod
+    def verify_webhook_signature(raw_body: bytes, signature_header: str, app_secret: str) -> bool:
+        """Verify Meta X-Hub-Signature-256 HMAC header using META_APP_SECRET."""
+        if not app_secret or not signature_header or not signature_header.startswith("sha256="):
+            return False
+        expected = hmac.new(app_secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+        received = signature_header.split("sha256=", 1)[1].strip()
+        return hmac.compare_digest(expected, received)
+
+    @staticmethod
+    def verify_meta_app(app_id: str, app_secret: str, business_id: str = "", api_version: str = "v20.0") -> dict:
+        """Verify Meta App ID + App Secret directly against Meta Graph API."""
+        if not app_id or not app_secret:
+            return {"ok": False, "message": "META_APP_ID and META_APP_SECRET are not configured."}
+
+        app_token = f"{app_id}|{app_secret}"
+        try:
+            resp = requests.get(
+                f"https://graph.facebook.com/{api_version}/{app_id}",
+                params={"fields": "id,name,link", "access_token": app_token},
+                timeout=10,
+            )
+            data = resp.json()
+            if not resp.ok:
+                return {
+                    "ok": False,
+                    "message": data.get("error", {}).get("message", "Meta Graph API rejected App credentials."),
+                }
+
+            result = {
+                "ok": True,
+                "app_id": data.get("id", app_id),
+                "app_name": data.get("name", ""),
+                "business_id": business_id,
+                "message": f"Verified Meta App '{data.get('name', app_id)}' (ID: {data.get('id', app_id)}) with Graph API.",
+            }
+
+            if business_id:
+                b_resp = requests.get(
+                    f"https://graph.facebook.com/{api_version}/{business_id}",
+                    params={"fields": "id,name", "access_token": app_token},
+                    timeout=10,
+                )
+                if b_resp.ok:
+                    b_data = b_resp.json()
+                    result["business_name"] = b_data.get("name", "")
+                    result["message"] += f" Business: {b_data.get('name', business_id)}."
+            return result
+        except requests.RequestException as exc:
+            return {"ok": False, "message": f"Network error reaching Meta Graph API: {exc}"}
+
+    @staticmethod
+    def exchange_oauth_code(app_id: str, app_secret: str, redirect_uri: str, code: str, api_version: str = "v20.0") -> dict:
+        """Exchange Meta OAuth authorization code for a user access token."""
+        if not app_id or not app_secret or not code:
+            return {"ok": False, "message": "App ID, App Secret, and OAuth code are required."}
+        try:
+            resp = requests.get(
+                f"https://graph.facebook.com/{api_version}/oauth/access_token",
+                params={
+                    "client_id": app_id,
+                    "client_secret": app_secret,
+                    "redirect_uri": redirect_uri,
+                    "code": code,
+                },
+                timeout=10,
+            )
+            data = resp.json()
+            if resp.ok and data.get("access_token"):
+                return {"ok": True, "access_token": data["access_token"], "expires_in": data.get("expires_in")}
+            return {"ok": False, "message": data.get("error", {}).get("message", "OAuth code exchange failed.")}
+        except requests.RequestException as exc:
+            return {"ok": False, "message": f"Network error exchanging OAuth code: {exc}"}
+
+    @staticmethod
+    def discover_waba_numbers(business_id: str, user_token: str, api_version: str = "v20.0") -> dict:
+        """Discover WhatsApp Business Accounts and Phone Number IDs under a Meta Business ID."""
+        if not business_id or not user_token:
+            return {"ok": False, "wabas": [], "message": "Business ID and Access Token are required."}
+        try:
+            resp = requests.get(
+                f"https://graph.facebook.com/{api_version}/{business_id}/owned_whatsapp_business_accounts",
+                headers={"Authorization": f"Bearer {user_token}"},
+                timeout=10,
+            )
+            data = resp.json()
+            if not resp.ok:
+                return {"ok": False, "wabas": [], "message": data.get("error", {}).get("message", "Failed to list WABAs.")}
+
+            wabas = []
+            for w in data.get("data", []):
+                wid = w.get("id")
+                p_resp = requests.get(
+                    f"https://graph.facebook.com/{api_version}/{wid}/phone_numbers",
+                    headers={"Authorization": f"Bearer {user_token}"},
+                    timeout=10,
+                )
+                phones = p_resp.json().get("data", []) if p_resp.ok else []
+                wabas.append({"id": wid, "name": w.get("name", ""), "phone_numbers": phones})
+            return {"ok": True, "wabas": wabas}
+        except requests.RequestException as exc:
+            return {"ok": False, "wabas": [], "message": str(exc)}
 
     def send_text_message(self, to_phone: str, body: str) -> dict:
         if not self.is_live_configured:

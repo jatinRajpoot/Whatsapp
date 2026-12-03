@@ -45,6 +45,30 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
+
+def _load_env_file():
+    env_path = os.path.join(BASE_DIR, ".env")
+    if not os.path.exists(env_path):
+        return
+    with open(env_path, "r", encoding="utf-8") as fh:
+        for raw in fh:
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            k = k.strip()
+            v = v.strip().strip('"').strip("'")
+            if k and k not in os.environ:
+                os.environ[k] = v
+
+
+_load_env_file()
+
+META_APP_ID = os.environ.get("META_APP_ID", "")
+META_APP_SECRET = os.environ.get("META_APP_SECRET", "")
+META_BUSINESS_ID = os.environ.get("META_BUSINESS_ID", "")
+META_API_VERSION = os.environ.get("META_API_VERSION", "v20.0")
+
 app = Flask(__name__)
 app.config["SECRET_KEY"] = os.environ.get("FLASK_SECRET_KEY", "wa-platform-dev-secret-change-in-prod")
 app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get(
@@ -124,6 +148,20 @@ def enforce_api_auth():
 with app.app_context():
     db.create_all()
     seed_database()
+    # Sync optional .env WhatsApp Cloud credentials into IntegrationSettings
+    _s = IntegrationSettings.query.first()
+    if _s:
+        if os.environ.get("META_PHONE_NUMBER_ID"):
+            _s.phone_number_id = os.environ["META_PHONE_NUMBER_ID"]
+        if os.environ.get("META_WABA_ID"):
+            _s.waba_id = os.environ["META_WABA_ID"]
+        if os.environ.get("META_ACCESS_TOKEN"):
+            _s.access_token_secret = os.environ["META_ACCESS_TOKEN"]
+        if os.environ.get("META_WEBHOOK_VERIFY_TOKEN"):
+            _s.webhook_verify_token = os.environ["META_WEBHOOK_VERIFY_TOKEN"]
+        if META_API_VERSION:
+            _s.api_version = META_API_VERSION
+        db.session.commit()
 
 
 def _schedule_status_progression(message_id: int, conversation_id: int):
@@ -1320,11 +1358,20 @@ def analytics_report():
     })
 
 
+def _safe_settings_payload(s: IntegrationSettings | None) -> dict:
+    payload = s.to_safe_dict() if s else {}
+    payload["meta_app_id"] = META_APP_ID
+    payload["meta_business_id"] = META_BUSINESS_ID
+    payload["has_meta_app_secret"] = bool(META_APP_SECRET)
+    payload["meta_app_secret_masked"] = IntegrationSettings._mask_secret(META_APP_SECRET)
+    return payload
+
+
 # --- Settings, Team & RBAC ---
 @app.route("/api/settings", methods=["GET"])
 def get_settings():
     s = IntegrationSettings.query.first()
-    return jsonify({"settings": s.to_safe_dict() if s else {}})
+    return jsonify({"settings": _safe_settings_payload(s)})
 
 
 @app.route("/api/settings", methods=["PUT"])
@@ -1365,7 +1412,7 @@ def update_settings():
     s.updated_at = datetime.now(timezone.utc)
     db.session.add(ActivityLog(event_type="settings", title="Integration settings updated", description="Updated WhatsApp Business API & profile settings.", status="info"))
     db.session.commit()
-    return jsonify({"settings": s.to_safe_dict()})
+    return jsonify({"settings": _safe_settings_payload(s)})
 
 
 @app.route("/api/settings/test-connection", methods=["POST"])
@@ -1377,7 +1424,78 @@ def test_connection():
     result = client.verify_connection()
     s.connection_status = result.get("status", "Verification Failed")
     db.session.commit()
-    return jsonify({"result": result, "settings": s.to_safe_dict()})
+    return jsonify({"result": result, "settings": _safe_settings_payload(s)})
+
+
+@app.route("/api/meta/verify-app", methods=["POST"])
+def verify_meta_app_route():
+    result = WhatsAppCloudClient.verify_meta_app(
+        META_APP_ID, META_APP_SECRET, META_BUSINESS_ID, META_API_VERSION
+    )
+    if result.get("ok"):
+        db.session.add(ActivityLog(
+            event_type="meta_app",
+            title=f"Meta App verified: {result.get('app_name') or META_APP_ID}",
+            description=result.get("message", ""),
+            status="success",
+        ))
+        db.session.commit()
+    return jsonify(result), (200 if result.get("ok") else 400)
+
+
+@app.route("/api/meta/oauth-url", methods=["GET"])
+def meta_oauth_url():
+    if not META_APP_ID:
+        return jsonify({"error": "META_APP_ID is not configured in .env"}), 400
+    redirect_uri = request.args.get("redirect_uri") or "http://localhost:3000/connect"
+    scopes = "whatsapp_business_management,whatsapp_business_messaging,business_management"
+    url = (
+        f"https://www.facebook.com/{META_API_VERSION}/dialog/oauth"
+        f"?client_id={quote(META_APP_ID)}"
+        f"&redirect_uri={quote(redirect_uri)}"
+        f"&scope={quote(scopes)}"
+        f"&response_type=code"
+    )
+    return jsonify({"url": url, "app_id": META_APP_ID, "business_id": META_BUSINESS_ID})
+
+
+@app.route("/api/meta/oauth-exchange", methods=["POST"])
+def meta_oauth_exchange():
+    data = request.get_json() or {}
+    code = (data.get("code") or "").strip()
+    redirect_uri = (data.get("redirect_uri") or "http://localhost:3000/connect").strip()
+    exch = WhatsAppCloudClient.exchange_oauth_code(
+        META_APP_ID, META_APP_SECRET, redirect_uri, code, META_API_VERSION
+    )
+    if not exch.get("ok"):
+        return jsonify(exch), 400
+
+    token = exch["access_token"]
+    discovered = WhatsAppCloudClient.discover_waba_numbers(META_BUSINESS_ID, token, META_API_VERSION)
+    s = IntegrationSettings.query.first()
+    if s:
+        s.access_token_secret = token
+        if discovered.get("wabas"):
+            first_waba = discovered["wabas"][0]
+            s.waba_id = first_waba["id"]
+            if first_waba.get("phone_numbers"):
+                first_phone = first_waba["phone_numbers"][0]
+                s.phone_number_id = first_phone.get("id", s.phone_number_id)
+                s.phone_number_display = first_phone.get("display_phone_number", s.phone_number_display)
+        s.connection_status = "Connected"
+
+    user: UserAccount = g.current_user
+    user.whatsapp_connected = True
+    user.whatsapp_mode = "live"
+    if s and s.phone_number_display:
+        user.connected_phone = s.phone_number_display
+    db.session.commit()
+    return jsonify({
+        "ok": True,
+        "user": user.to_dict(),
+        "wabas": discovered.get("wabas", []),
+        "settings": _safe_settings_payload(s),
+    })
 
 
 @app.route("/api/team", methods=["GET"])
@@ -1535,6 +1653,11 @@ def verify_whatsapp_webhook():
 
 @app.route("/api/webhook/whatsapp", methods=["POST"])
 def receive_whatsapp_webhook():
+    sig_header = request.headers.get("X-Hub-Signature-256", "")
+    if META_APP_SECRET and sig_header:
+        if not WhatsAppCloudClient.verify_webhook_signature(request.get_data(), sig_header, META_APP_SECRET):
+            return jsonify({"error": "Invalid X-Hub-Signature-256"}), 403
+
     payload = request.get_json() or {}
     entries = payload.get("entry", [])
     processed = 0

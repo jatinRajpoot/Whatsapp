@@ -152,14 +152,41 @@ export function ConnectWhatsAppPage({ initialMode = "login" }: { initialMode?: "
       return;
     }
     apiRequest<{ authenticated: boolean; user: UserAccount }>("/api/auth/me")
-      .then((res) => {
+      .then(async (res) => {
         if (res.authenticated && res.user) {
           setCurrentUser(res.user);
+          const params = new URLSearchParams(window.location.search);
+          const oauthCode = params.get("code");
+          if (oauthCode) {
+            setConnectLoading(true);
+            try {
+              const exch = await apiRequest<{ ok: boolean; user: UserAccount }>(
+                "/api/meta/oauth-exchange",
+                {
+                  method: "POST",
+                  body: JSON.stringify({
+                    code: oauthCode,
+                    redirect_uri: `${window.location.origin}/connect`,
+                  }),
+                }
+              );
+              setCurrentUser(exch.user);
+              setConnectStatus({
+                type: "success",
+                text: "Connected via Meta OAuth. Redirecting to dashboard...",
+              });
+              setTimeout(() => router.push("/dashboard"), 700);
+            } catch (err: any) {
+              setConnectStatus({ type: "error", text: err.message });
+            } finally {
+              setConnectLoading(false);
+            }
+          }
         }
       })
       .catch(() => {})
       .finally(() => setCheckingAuth(false));
-  }, []);
+  }, [router]);
 
   useEffect(() => {
     if (connectMethod !== "qr") return;
@@ -658,6 +685,28 @@ export function ConnectWhatsAppPage({ initialMode = "login" }: { initialMode?: "
                       >
                         <ShieldCheck className="w-4 h-4" />
                         <span>Verify & Connect Live WhatsApp</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={connectLoading}
+                        onClick={async () => {
+                          setConnectLoading(true);
+                          setConnectStatus(null);
+                          try {
+                            const res = await apiRequest<{ url: string }>(
+                              `/api/meta/oauth-url?redirect_uri=${encodeURIComponent(
+                                window.location.origin + "/connect"
+                              )}`
+                            );
+                            window.location.href = res.url;
+                          } catch (err: any) {
+                            setConnectStatus({ type: "error", text: err.message });
+                            setConnectLoading(false);
+                          }
+                        }}
+                        className="px-4 py-2.5 rounded-lg bg-[#1877F2] hover:bg-[#166fe5] text-white text-sm font-semibold"
+                      >
+                        Connect via Meta OAuth
                       </button>
                       <button
                         type="button"

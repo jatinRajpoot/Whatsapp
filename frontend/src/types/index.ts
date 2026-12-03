@@ -225,6 +225,10 @@ export interface IntegrationSettings {
   notification_sound?: boolean;
   desktop_notifications?: boolean;
   email_alerts?: boolean;
+  meta_app_id?: string;
+  meta_business_id?: string;
+  has_meta_app_secret?: boolean;
+  meta_app_secret_masked?: string;
   updated_at?: string;
 }
 

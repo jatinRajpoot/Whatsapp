@@ -279,6 +279,59 @@ export function SettingsModule({
                 </button>
               </div>
 
+              {/* Meta App (.env) Configuration Status */}
+              <div className="bg-white rounded-xl border border-[#E9EDEF] p-5 shadow-sm space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="text-sm font-semibold text-[#111B21]">
+                      Meta App & Business Portfolio (.env)
+                    </div>
+                    <div className="text-xs text-[#667781]">
+                      Loaded securely on backend from <code>backend/.env</code> (App Secret is never sent to browser).
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        const res = await apiRequest<{ ok: boolean; message: string }>(
+                          "/api/meta/verify-app",
+                          { method: "POST" }
+                        );
+                        onNotify(res.ok ? "success" : "error", res.message);
+                      } catch (err: any) {
+                        onNotify("error", err.message);
+                      }
+                    }}
+                    className="px-3.5 py-2 rounded-lg bg-[#075E54] hover:bg-[#064e46] text-white text-xs font-semibold"
+                  >
+                    Verify Meta App with Graph API
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1 text-xs">
+                  <div className="p-3 rounded-lg bg-[#F8F9FA] border border-[#E9EDEF]">
+                    <div className="text-[#667781]">Meta App ID</div>
+                    <div className="font-mono font-semibold text-[#111B21] mt-0.5">
+                      {form.meta_app_id || "Not configured"}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-lg bg-[#F8F9FA] border border-[#E9EDEF]">
+                    <div className="text-[#667781]">Meta Business ID</div>
+                    <div className="font-mono font-semibold text-[#111B21] mt-0.5">
+                      {form.meta_business_id || "Not configured"}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-lg bg-[#F8F9FA] border border-[#E9EDEF]">
+                    <div className="text-[#667781]">Meta App Secret</div>
+                    <div className="font-mono font-semibold text-[#111B21] mt-0.5">
+                      {form.has_meta_app_secret
+                        ? form.meta_app_secret_masked
+                        : "Not configured"}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               {/* Meta Business Account Credentials */}
               <div className="bg-white rounded-xl border border-[#E9EDEF] p-5 shadow-sm space-y-4">
                 <div className="flex items-center gap-2 text-sm font-semibold text-[#111B21]">
