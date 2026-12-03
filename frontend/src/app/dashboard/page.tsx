@@ -1,0 +1,347 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { io, Socket } from "socket.io-client";
+import { AnalyticsModule } from "@/components/AnalyticsModule";
+import { AutomationSuite } from "@/components/AutomationSuite";
+import { BroadcastsModule } from "@/components/BroadcastsModule";
+import { CampaignsModule } from "@/components/CampaignsModule";
+import { ChatWorkspace } from "@/components/ChatWorkspace";
+import { ContactsModule } from "@/components/ContactsModule";
+import {
+  ChannelsModule,
+  ScheduledMessagesModule,
+  StatusModule,
+} from "@/components/ExtrasModules";
+import { SettingsModule } from "@/components/SettingsModule";
+import { SidebarNav } from "@/components/SidebarNav";
+import { TemplatesModule } from "@/components/TemplatesModule";
+import { ToastContainer, ToastItem, WhatsAppBrandLogo } from "@/components/WhatsAppIcons";
+import { API_BASE, apiRequest, clearAuthToken, getAuthToken } from "@/lib/api";
+import {
+  Contact,
+  Conversation,
+  IntegrationSettings,
+  NavSection,
+  Template,
+  UserAccount,
+} from "@/types";
+
+export default function DashboardPage() {
+  const router = useRouter();
+  const [user, setUser] = useState<UserAccount | null>(null);
+  const [activeSection, setActiveSection] = useState<NavSection>("chats");
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [activeConversationId, setActiveConversationId] = useState<number | null>(null);
+  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [templates, setTemplates] = useState<Template[]>([]);
+  const [settings, setSettings] = useState<IntegrationSettings | null>(null);
+  const [bootLoading, setBootLoading] = useState(true);
+  const [bootError, setBootError] = useState<string | null>(null);
+  const [socket, setSocket] = useState<Socket | null>(null);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  const notify = useCallback((type: ToastItem["type"], message: string) => {
+    const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    setToasts((prev) => [...prev, { id, type, message }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4000);
+  }, []);
+
+  const loadConversations = useCallback(async () => {
+    const res = await apiRequest<{ conversations: Conversation[] }>("/api/conversations");
+    setConversations(res.conversations);
+    setActiveConversationId((curr) =>
+      curr === null && res.conversations.length > 0 ? res.conversations[0].id : curr
+    );
+  }, []);
+
+  const loadContacts = useCallback(async () => {
+    const res = await apiRequest<{ contacts: Contact[] }>("/api/contacts");
+    setContacts(res.contacts);
+  }, []);
+
+  const loadTemplates = useCallback(async () => {
+    const res = await apiRequest<{ templates: Template[] }>("/api/templates");
+    setTemplates(res.templates);
+  }, []);
+
+  const loadSettings = useCallback(async () => {
+    const res = await apiRequest<{ settings: IntegrationSettings }>("/api/settings");
+    setSettings(res.settings);
+  }, []);
+
+  const bootstrap = useCallback(async () => {
+    setBootLoading(true);
+    setBootError(null);
+    const token = getAuthToken();
+    if (!token) {
+      router.replace("/connect");
+      return;
+    }
+    try {
+      const authRes = await apiRequest<{ authenticated: boolean; user: UserAccount }>(
+        "/api/auth/me"
+      );
+      if (!authRes.authenticated || !authRes.user) {
+        clearAuthToken();
+        router.replace("/connect");
+        return;
+      }
+      setUser(authRes.user);
+      await Promise.all([
+        loadConversations(),
+        loadContacts(),
+        loadTemplates(),
+        loadSettings(),
+      ]);
+    } catch (err: any) {
+      if (String(err.message).toLowerCase().includes("authentication")) {
+        clearAuthToken();
+        router.replace("/connect");
+        return;
+      }
+      setBootError(err.message || "Unable to load workspace");
+    } finally {
+      setBootLoading(false);
+    }
+  }, [loadConversations, loadContacts, loadTemplates, loadSettings, router]);
+
+  useEffect(() => {
+    bootstrap();
+  }, [bootstrap]);
+
+  useEffect(() => {
+    if (!user) return;
+    const s = io(API_BASE, {
+      transports: ["websocket", "polling"],
+    });
+    setSocket(s);
+
+    s.on("conversation:updated", (updated: Conversation) => {
+      if (!updated?.id) return;
+      setConversations((prev) => {
+        const exists = prev.some((c) => c.id === updated.id);
+        const next = exists
+          ? prev.map((c) => (c.id === updated.id ? updated : c))
+          : [updated, ...prev];
+        return [...next].sort((a, b) => {
+          if (a.is_pinned !== b.is_pinned) return a.is_pinned ? -1 : 1;
+          return (
+            new Date(b.last_message_at || 0).getTime() -
+            new Date(a.last_message_at || 0).getTime()
+          );
+        });
+      });
+    });
+
+    return () => {
+      s.disconnect();
+    };
+  }, [user]);
+
+  const unreadTotal = useMemo(
+    () => conversations.reduce((sum, c) => sum + (c.unread_count || 0), 0),
+    [conversations]
+  );
+
+  const handleLogout = async () => {
+    try {
+      await apiRequest("/api/auth/logout", { method: "POST" });
+    } catch {
+      // ignore network error on logout
+    }
+    clearAuthToken();
+    router.replace("/connect");
+  };
+
+  const handleOpenChatForContact = async (contactId: number) => {
+    try {
+      const res = await apiRequest<{ conversation: Conversation }>("/api/conversations", {
+        method: "POST",
+        body: JSON.stringify({ is_group: false, contact_id: contactId }),
+      });
+      await loadConversations();
+      setActiveConversationId(res.conversation.id);
+      setActiveSection("chats");
+    } catch (err: any) {
+      notify("error", err.message);
+    }
+  };
+
+  if (bootLoading) {
+    return (
+      <div className="h-screen w-screen flex flex-col items-center justify-center bg-[#F0F2F5] gap-4">
+        <WhatsAppBrandLogo size={48} />
+        <div className="w-48 h-1 rounded-full bg-[#E9EDEF] overflow-hidden">
+          <div className="h-full w-1/2 bg-[#25D366] animate-pulse rounded-full" />
+        </div>
+        <div className="text-xs font-medium text-[#667781]">
+          Loading WhatsApp Business Workspace...
+        </div>
+      </div>
+    );
+  }
+
+  if (bootError && conversations.length === 0) {
+    return (
+      <div className="h-screen w-screen flex flex-col items-center justify-center bg-[#F0F2F5] p-6 text-center">
+        <WhatsAppBrandLogo size={48} />
+        <h2 className="mt-4 text-lg font-semibold text-[#111B21]">
+          Backend API Connection Unavailable
+        </h2>
+        <p className="mt-1 text-sm text-[#667781] max-w-md">{bootError}</p>
+        <button
+          type="button"
+          onClick={bootstrap}
+          className="mt-4 px-5 py-2 rounded-lg bg-[#075E54] text-white text-sm font-medium hover:bg-[#064e46]"
+        >
+          Retry Connection
+        </button>
+      </div>
+    );
+  }
+
+  const isLive = user?.whatsapp_mode === "live";
+
+  return (
+    <div className="h-screen w-screen flex flex-col bg-[#F0F2F5] overflow-hidden">
+      {/* Clear distinction between Demo Sandbox Data vs Live Connected Meta WhatsApp */}
+      <div
+        className={`h-7 px-4 flex items-center justify-between text-[11px] font-medium shrink-0 border-b ${
+          isLive
+            ? "bg-[#E7FCE3] text-[#075E54] border-[#25D366]/30"
+            : "bg-[#FFF8C5] text-[#5C4800] border-amber-200"
+        }`}
+      >
+        <div className="flex items-center gap-2 truncate">
+          <span
+            className={`w-2 h-2 rounded-full ${isLive ? "bg-[#25D366]" : "bg-amber-500"}`}
+          />
+          <span className="truncate">
+            {isLive
+              ? `Live Meta Cloud API Connected (${user?.connected_phone || settings?.phone_number_display})`
+              : "Demo Sandbox Mode — Showing sample customer conversations and analytics"}
+          </span>
+        </div>
+        <div className="flex items-center gap-3 shrink-0">
+          {!isLive && (
+            <Link href="/connect" className="underline font-semibold hover:text-[#111B21]">
+              Connect Live Meta Number
+            </Link>
+          )}
+          <Link href="/" className="hover:underline hidden sm:inline">
+            Public Site
+          </Link>
+        </div>
+      </div>
+
+      <div className="flex-1 flex min-h-0 overflow-hidden">
+        <SidebarNav
+          activeSection={activeSection}
+          onSelect={(section) => {
+            setActiveSection(section);
+            if (section === "communities" || section === "groups") {
+              const firstGroup = conversations.find((c) => c.is_group);
+              if (firstGroup) setActiveConversationId(firstGroup.id);
+            } else if (section === "archived") {
+              const firstArchived = conversations.find((c) => c.is_archived);
+              if (firstArchived) setActiveConversationId(firstArchived.id);
+            }
+          }}
+          unreadTotal={unreadTotal}
+          businessName={settings?.business_name || user?.name || "Apex Commerce"}
+          connectionStatus={settings?.connection_status || "Connected"}
+          whatsappMode={user?.whatsapp_mode || "demo"}
+          onLogout={handleLogout}
+        />
+
+        <main className="flex-1 flex min-w-0 h-full overflow-hidden pb-[56px] md:pb-0">
+          {(activeSection === "chats" ||
+            activeSection === "groups" ||
+            activeSection === "communities" ||
+            activeSection === "archived") && (
+            <ChatWorkspace
+              conversations={conversations}
+              activeConversationId={activeConversationId}
+              onSelectConversation={setActiveConversationId}
+              onConversationsRefresh={loadConversations}
+              contacts={contacts}
+              templates={templates}
+              defaultFilter={
+                activeSection === "groups" || activeSection === "communities"
+                  ? "groups"
+                  : activeSection === "archived"
+                  ? "archived"
+                  : "all"
+              }
+              socket={socket}
+              onNotify={notify}
+            />
+          )}
+
+          {activeSection === "status" && <StatusModule onNotify={notify} />}
+
+          {activeSection === "channels" && <ChannelsModule onNotify={notify} />}
+
+          {activeSection === "contacts" && (
+            <ContactsModule
+              contacts={contacts}
+              onRefresh={() => {
+                loadContacts();
+                loadConversations();
+              }}
+              onOpenChatForContact={handleOpenChatForContact}
+              onNotify={notify}
+            />
+          )}
+
+          {activeSection === "broadcasts" && (
+            <BroadcastsModule contacts={contacts} onNotify={notify} />
+          )}
+
+          {activeSection === "automation" && <AutomationSuite onNotify={notify} />}
+
+          {activeSection === "scheduled" && (
+            <ScheduledMessagesModule conversations={conversations} onNotify={notify} />
+          )}
+
+          {activeSection === "campaigns" && (
+            <CampaignsModule
+              templates={templates}
+              conversations={conversations}
+              onNotify={notify}
+            />
+          )}
+
+          {activeSection === "templates" && (
+            <TemplatesModule
+              templates={templates}
+              onRefresh={loadTemplates}
+              onNotify={notify}
+            />
+          )}
+
+          {activeSection === "analytics" && <AnalyticsModule onNotify={notify} />}
+
+          {activeSection === "settings" && (
+            <SettingsModule
+              settings={settings}
+              onSettingsUpdated={setSettings}
+              onNotify={notify}
+              onLogout={handleLogout}
+            />
+          )}
+        </main>
+      </div>
+
+      <ToastContainer
+        toasts={toasts}
+        onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
+      />
+    </div>
+  );
+}
