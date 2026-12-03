@@ -8,6 +8,7 @@ import {
   FileText,
   Image as ImageIcon,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
   X,
@@ -28,6 +29,7 @@ export function TemplatesModule({
   onNotify,
 }: TemplatesModuleProps) {
   const [search, setSearch] = useState("");
+  const [syncingMeta, setSyncingMeta] = useState(false);
   const [catFilter, setCatFilter] = useState("ALL");
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<Template | null>(null);
@@ -204,14 +206,38 @@ export function TemplatesModule({
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={openCreate}
-          className="px-3.5 py-2 rounded-lg bg-[#075E54] hover:bg-[#064e46] text-white text-xs font-semibold flex items-center gap-1.5"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Create Template</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={syncingMeta}
+            onClick={async () => {
+              setSyncingMeta(true);
+              try {
+                const res = await apiRequest<{ synced: number }>("/api/templates/sync-meta", {
+                  method: "POST",
+                });
+                onNotify("success", `Synced ${res.synced} template(s) from Meta WABA`);
+                onRefresh();
+              } catch (err: any) {
+                onNotify("error", err.message);
+              } finally {
+                setSyncingMeta(false);
+              }
+            }}
+            className="px-3 py-2 rounded-lg border border-[#075E54] text-[#075E54] hover:bg-[#E7FCE3]/50 text-xs font-semibold flex items-center gap-1.5 disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncingMeta ? "animate-spin" : ""}`} />
+            <span>{syncingMeta ? "Syncing..." : "Sync from Meta WABA"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={openCreate}
+            className="px-3.5 py-2 rounded-lg bg-[#075E54] hover:bg-[#064e46] text-white text-xs font-semibold flex items-center gap-1.5"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Create Template</span>
+          </button>
+        </div>
       </header>
 
       <div className="flex-1 overflow-y-auto p-4 sm:p-6 pb-20 md:pb-6 space-y-4">

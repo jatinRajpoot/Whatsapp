@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 import json
-from models import ActivityLog, Automation, Contact, Conversation, Message, db
+from models import ActivityLog, Automation, Contact, Conversation, IntegrationSettings, Message, db
+from whatsapp_cloud import WhatsAppCloudClient
 
 
 def _find_next_nodes(node_id: str, edges: list, branch: str | None = None) -> list[str]:
@@ -150,6 +151,19 @@ def execute_automations_for_message(conversation: Conversation, contact: Contact
                 queue.extend(_find_next_nodes(current_id, edges))
 
         if created_messages:
+            # Dispatch created responses through live Meta Cloud API if configured
+            settings = IntegrationSettings.query.first()
+            if settings and contact and contact.phone:
+                client = WhatsAppCloudClient(settings.phone_number_id, settings.access_token_secret, settings.api_version)
+                if client.is_live_configured:
+                    for am in created_messages:
+                        if am.msg_type == "interactive" and am.interactive_data_json:
+                            res = client.send_interactive_message(contact.phone, json.loads(am.interactive_data_json))
+                        else:
+                            res = client.send_text_message(contact.phone, am.content)
+                        am.status = res.get("status", "sent")
+                        am.wa_message_id = res.get("wamid", "")
+
             auto.executions_count = (auto.executions_count or 0) + 1
             auto.success_count = (auto.success_count or 0) + 1
             auto.updated_at = datetime.now(timezone.utc)

@@ -146,14 +146,131 @@ class WhatsAppCloudClient:
             resp = requests.post(url, json=payload, headers=headers, timeout=10)
             data = resp.json()
             if resp.ok:
-                return {"mode": "live", "status": "sent", "meta_response": data}
+                wamid = (data.get("messages") or [{}])[0].get("id", "")
+                return {"mode": "live", "status": "sent", "wamid": wamid, "meta_response": data}
             return {
                 "mode": "live",
                 "status": "failed",
                 "error": data.get("error", {}).get("message", "Meta Graph API error"),
+                "error_code": data.get("error", {}).get("code"),
             }
         except requests.RequestException as exc:
             return {"mode": "live", "status": "failed", "error": str(exc)}
+
+    def send_template_message(
+        self,
+        to_phone: str,
+        template_name: str,
+        language: str = "en_US",
+        body_params: list[str] | None = None,
+    ) -> dict:
+        if not self.is_live_configured:
+            return {"mode": "sandbox", "status": "sent", "wamid": ""}
+
+        url = f"https://graph.facebook.com/{self.api_version}/{self.phone_number_id}/messages"
+        headers = {
+            "Authorization": f"Bearer {self.access_token}",
+            "Content-Type": "application/json",
+        }
+        template_obj: dict = {
+            "name": template_name,
+            "language": {"code": language or "en_US"},
+        }
+        if body_params:
+            template_obj["components"] = [
+                {
+                    "type": "body",
+                    "parameters": [{"type": "text", "text": str(p)} for p in body_params],
+                }
+            ]
+        payload = {
+            "messaging_product": "whatsapp",
+            "to": to_phone.replace("+", "").replace(" ", "").replace("-", ""),
+            "type": "template",
+            "template": template_obj,
+        }
+        try:
+            resp = requests.post(url, json=payload, headers=headers, timeout=10)
+            data = resp.json()
+            if resp.ok:
+                wamid = (data.get("messages") or [{}])[0].get("id", "")
+                return {"mode": "live", "status": "sent", "wamid": wamid, "meta_response": data}
+            return {
+                "mode": "live",
+                "status": "failed",
+                "error": data.get("error", {}).get("message", "Meta template send failed"),
+                "error_code": data.get("error", {}).get("code"),
+            }
+        except requests.RequestException as exc:
+            return {"mode": "live", "status": "failed", "error": str(exc)}
+
+    def send_interactive_message(self, to_phone: str, interactive_data: dict) -> dict:
+        if not self.is_live_configured:
+            return {"mode": "sandbox", "status": "sent", "wamid": ""}
+
+        url = f"https://graph.facebook.com/{self.api_version}/{self.phone_number_id}/messages"
+        headers = {
+            "Authorization": f"Bearer {self.access_token}",
+            "Content-Type": "application/json",
+        }
+        itype = interactive_data.get("type", "buttons")
+        interactive_payload: dict = {"body": {"text": interactive_data.get("body", "")}}
+        if interactive_data.get("header"):
+            interactive_payload["header"] = {"type": "text", "text": interactive_data["header"]}
+        if interactive_data.get("footer"):
+            interactive_payload["footer"] = {"text": interactive_data["footer"]}
+
+        if itype == "list":
+            interactive_payload["type"] = "list"
+            interactive_payload["action"] = {
+                "button": interactive_data.get("button_label", "Options")[:20],
+                "sections": interactive_data.get("sections", []),
+            }
+        else:
+            interactive_payload["type"] = "button"
+            buttons = [
+                {"type": "reply", "reply": {"id": b.get("id", f"b_{i}"), "title": str(b.get("title", "Option"))[:20]}}
+                for i, b in enumerate((interactive_data.get("buttons") or [])[:3])
+            ]
+            interactive_payload["action"] = {"buttons": buttons}
+
+        payload = {
+            "messaging_product": "whatsapp",
+            "to": to_phone.replace("+", "").replace(" ", "").replace("-", ""),
+            "type": "interactive",
+            "interactive": interactive_payload,
+        }
+        try:
+            resp = requests.post(url, json=payload, headers=headers, timeout=10)
+            data = resp.json()
+            if resp.ok:
+                wamid = (data.get("messages") or [{}])[0].get("id", "")
+                return {"mode": "live", "status": "sent", "wamid": wamid}
+            return {
+                "mode": "live",
+                "status": "failed",
+                "error": data.get("error", {}).get("message", "Interactive message failed"),
+            }
+        except requests.RequestException as exc:
+            return {"mode": "live", "status": "failed", "error": str(exc)}
+
+    @staticmethod
+    def fetch_waba_templates(waba_id: str, access_token: str, api_version: str = "v20.0") -> dict:
+        if not waba_id or not access_token or access_token.startswith("demo_"):
+            return {"ok": False, "templates": [], "message": "Live WABA ID and Access Token are required."}
+        try:
+            resp = requests.get(
+                f"https://graph.facebook.com/{api_version}/{waba_id}/message_templates",
+                params={"limit": 50},
+                headers={"Authorization": f"Bearer {access_token}"},
+                timeout=10,
+            )
+            data = resp.json()
+            if not resp.ok:
+                return {"ok": False, "templates": [], "message": data.get("error", {}).get("message", "Failed to fetch Meta templates.")}
+            return {"ok": True, "templates": data.get("data", [])}
+        except requests.RequestException as exc:
+            return {"ok": False, "templates": [], "message": str(exc)}
 
     def verify_connection(self) -> dict:
         if not self.phone_number_id or not self.access_token:

@@ -157,6 +157,7 @@ class Message(db.Model):
     media_size = db.Column(db.String(40), default="")
     audio_duration = db.Column(db.String(20), default="")
     status = db.Column(db.String(20), default="sent")  # sent, delivered, read, failed
+    wa_message_id = db.Column(db.String(160), default="", index=True)
     reply_to_id = db.Column(db.Integer, nullable=True)
     reply_preview_json = db.Column(db.Text, default="")
     forwarded_from = db.Column(db.Boolean, default=False)
@@ -176,6 +177,7 @@ class Message(db.Model):
             "media_size": self.media_size or "",
             "audio_duration": self.audio_duration or "",
             "status": self.status or "sent",
+            "wa_message_id": self.wa_message_id or "",
             "reply_to_id": self.reply_to_id,
             "reply_preview": json.loads(self.reply_preview_json) if self.reply_preview_json else None,
             "forwarded_from": bool(self.forwarded_from),

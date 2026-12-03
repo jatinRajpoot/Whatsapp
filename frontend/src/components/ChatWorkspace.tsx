@@ -259,7 +259,10 @@ export function ChatWorkspace({
 
     setSending(true);
     try {
-      const res = await apiRequest<{ message: Message }>(
+      const res = await apiRequest<{
+        message: Message;
+        meta_result?: { mode?: string; status?: string; error?: string };
+      }>(
         `/api/conversations/${activeConversationId}/messages`,
         {
           method: "POST",
@@ -281,6 +284,9 @@ export function ChatWorkspace({
       if (!overrideContent) setDraft("");
       setReplyTo(null);
       onConversationsRefresh();
+      if (res.meta_result?.mode === "live" && res.meta_result?.status === "failed") {
+        onNotify("error", res.meta_result.error || "Meta Cloud API delivery failed");
+      }
     } catch (err: any) {
       onNotify("error", err.message || "Failed to send message");
     } finally {

@@ -147,8 +147,19 @@ def enforce_api_auth():
 
 with app.app_context():
     db.create_all()
+    # Lightweight schema migration if existing DB lacks wa_message_id
+    try:
+        db.session.execute(db.text("SELECT wa_message_id FROM messages LIMIT 1"))
+    except Exception:
+        db.session.rollback()
+        try:
+            db.session.execute(db.text("ALTER TABLE messages ADD COLUMN wa_message_id VARCHAR(160) DEFAULT ''"))
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+
     seed_database()
-    # Sync optional .env WhatsApp Cloud credentials into IntegrationSettings
+    # Sync .env WhatsApp Cloud credentials into IntegrationSettings
     _s = IntegrationSettings.query.first()
     if _s:
         if os.environ.get("META_PHONE_NUMBER_ID"):
@@ -161,6 +172,19 @@ with app.app_context():
             _s.webhook_verify_token = os.environ["META_WEBHOOK_VERIFY_TOKEN"]
         if META_API_VERSION:
             _s.api_version = META_API_VERSION
+
+        _client = WhatsAppCloudClient(_s.phone_number_id, _s.access_token_secret, _s.api_version)
+        if _client.is_live_configured:
+            _check = _client.verify_connection()
+            if _check.get("ok"):
+                _s.connection_status = "Connected"
+                if _check.get("display_phone_number"):
+                    _s.phone_number_display = _check["display_phone_number"]
+                _admin = UserAccount.query.first()
+                if _admin:
+                    _admin.whatsapp_connected = True
+                    _admin.whatsapp_mode = "live"
+                    _admin.connected_phone = _s.phone_number_display
         db.session.commit()
 
 
@@ -608,17 +632,23 @@ def send_message(conv_id):
     db.session.commit()
 
     # Dispatch via Meta Cloud API if live token is configured
+    meta_result = {"mode": "sandbox", "status": "sent"}
     if sender_type == "agent" and conv.contact and msg_type == "text":
         settings = IntegrationSettings.query.first()
         if settings:
             client = WhatsAppCloudClient(settings.phone_number_id, settings.access_token_secret, settings.api_version)
-            client.send_text_message(conv.contact.phone, content)
+            meta_result = client.send_text_message(conv.contact.phone, content)
+            if meta_result.get("mode") == "live":
+                msg.wa_message_id = meta_result.get("wamid", "")
+                msg.status = meta_result.get("status", "sent")
+                conv.last_message_status = msg.status
+                db.session.commit()
 
     msg_dict = msg.to_dict()
     socketio.emit("message:new", msg_dict)
     socketio.emit("conversation:updated", conv.to_dict())
 
-    if sender_type == "agent":
+    if sender_type == "agent" and meta_result.get("mode") != "live":
         _schedule_status_progression(msg.id, conv.id)
 
     # If this is an incoming customer message (or simulated incoming), evaluate automation workflows
@@ -632,7 +662,7 @@ def send_message(conv_id):
         if created:
             socketio.emit("conversation:updated", conv.to_dict())
 
-    return jsonify({"message": msg_dict, "automated_responses": automated_msgs}), 201
+    return jsonify({"message": msg_dict, "automated_responses": automated_msgs, "meta_result": meta_result}), 201
 
 
 @app.route("/api/messages/forward", methods=["POST"])
@@ -1135,6 +1165,67 @@ def delete_template(tid):
     return jsonify({"ok": True})
 
 
+@app.route("/api/templates/sync-meta", methods=["POST"])
+def sync_meta_templates():
+    s = IntegrationSettings.query.first()
+    if not s:
+        return jsonify({"error": "Integration settings not found"}), 400
+    res = WhatsAppCloudClient.fetch_waba_templates(s.waba_id, s.access_token_secret, s.api_version)
+    if not res.get("ok"):
+        return jsonify({"error": res.get("message", "Unable to sync Meta templates")}), 400
+
+    synced = 0
+    for mt in res.get("templates", []):
+        name = mt.get("name", "")
+        if not name:
+            continue
+        body_text = ""
+        header_type = "NONE"
+        header_text = ""
+        footer_text = ""
+        buttons = []
+        for comp in mt.get("components", []):
+            ctype = comp.get("type", "")
+            if ctype == "BODY":
+                body_text = comp.get("text", "")
+            elif ctype == "HEADER":
+                header_type = comp.get("format", "TEXT")
+                header_text = comp.get("text", "")
+            elif ctype == "FOOTER":
+                footer_text = comp.get("text", "")
+            elif ctype == "BUTTONS":
+                buttons = [{"type": b.get("type", "QUICK_REPLY"), "text": b.get("text", "")} for b in comp.get("buttons", [])]
+
+        existing = Template.query.filter_by(name=name).first()
+        if existing:
+            existing.category = mt.get("category", existing.category)
+            existing.language = mt.get("language", existing.language)
+            existing.status = mt.get("status", existing.status)
+            if body_text:
+                existing.body_text = body_text
+            existing.header_type = header_type
+            existing.header_text = header_text
+            existing.footer_text = footer_text
+            existing.buttons_json = json.dumps(buttons)
+        else:
+            db.session.add(Template(
+                name=name,
+                category=mt.get("category", "UTILITY"),
+                language=mt.get("language", "en_US"),
+                header_type=header_type,
+                header_text=header_text,
+                body_text=body_text or "(Media / Carousel Template)",
+                footer_text=footer_text,
+                buttons_json=json.dumps(buttons),
+                status=mt.get("status", "APPROVED"),
+            ))
+        synced += 1
+
+    db.session.add(ActivityLog(event_type="template", title=f"Synced {synced} templates from Meta WABA", description=f"WABA ID: {s.waba_id}", status="success"))
+    db.session.commit()
+    return jsonify({"synced": synced, "templates": [t.to_dict() for t in Template.query.order_by(Template.created_at.desc()).all()]})
+
+
 # --- Campaigns ---
 @app.route("/api/campaigns", methods=["GET"])
 def list_campaigns():
@@ -1222,20 +1313,39 @@ def create_campaign():
         read = 0
         failed = 0
         tpl = Template.query.get(template_id) if template_id else None
+        settings = IntegrationSettings.query.first()
+        client = WhatsAppCloudClient(
+            settings.phone_number_id if settings else "",
+            settings.access_token_secret if settings else "",
+            settings.api_version if settings else "v20.0",
+        )
         for idx, rec in enumerate(recipients):
-            if len(recipients) > 3 and idx == len(recipients) - 1 and rec["phone"].endswith("0000"):
-                st = "failed"
-                err = "131026: Recipient number unreachable"
-                failed += 1
-            elif idx % 4 == 3:
-                st = "delivered"
-                err = ""
-                delivered += 1
+            if client.is_live_configured and tpl:
+                send_res = client.send_template_message(
+                    rec["phone"], tpl.name, tpl.language or "en_US"
+                )
+                if send_res.get("status") == "failed":
+                    st = "failed"
+                    err = send_res.get("error", "Meta Cloud API delivery failed")
+                    failed += 1
+                else:
+                    st = "sent"
+                    err = ""
+                    delivered += 1
             else:
-                st = "read"
-                err = ""
-                delivered += 1
-                read += 1
+                if len(recipients) > 3 and idx == len(recipients) - 1 and rec["phone"].endswith("0000"):
+                    st = "failed"
+                    err = "131026: Recipient number unreachable"
+                    failed += 1
+                elif idx % 4 == 3:
+                    st = "delivered"
+                    err = ""
+                    delivered += 1
+                else:
+                    st = "read"
+                    err = ""
+                    delivered += 1
+                    read += 1
 
             db.session.add(CampaignLog(
                 campaign_id=camp.id,
@@ -1720,6 +1830,24 @@ def receive_whatsapp_webhook():
                 if created:
                     socketio.emit("conversation:updated", conv.to_dict())
                 processed += 1
+
+            # Process real Meta delivery & read receipt webhooks
+            for st_evt in value.get("statuses", []):
+                wamid = st_evt.get("id", "")
+                new_status = st_evt.get("status", "")
+                if not wamid or new_status not in ("sent", "delivered", "read", "failed"):
+                    continue
+                msg = Message.query.filter_by(wa_message_id=wamid).first()
+                if msg:
+                    msg.status = new_status
+                    conv = Conversation.query.get(msg.conversation_id)
+                    if conv and conv.last_message_sender == "agent":
+                        conv.last_message_status = new_status
+                    db.session.commit()
+                    socketio.emit("message:status", {"id": msg.id, "conversation_id": msg.conversation_id, "status": new_status})
+                    if conv:
+                        socketio.emit("conversation:updated", conv.to_dict())
+                    processed += 1
 
     return jsonify({"ok": True, "processed": processed}), 200
 
