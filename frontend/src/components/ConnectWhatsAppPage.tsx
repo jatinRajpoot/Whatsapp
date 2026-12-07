@@ -8,6 +8,8 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  Eye,
+  EyeOff,
   KeyRound,
   Lock,
   Phone,
@@ -120,6 +122,7 @@ export function ConnectWhatsAppPage({ initialMode = "login" }: { initialMode?: "
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -350,7 +353,7 @@ export function ConnectWhatsAppPage({ initialMode = "login" }: { initialMode?: "
   return (
     <div className="min-h-screen bg-[#F0F2F5] flex flex-col">
       {/* Top Bar */}
-      <div className="bg-[#075E54] text-white h-[180px] px-4 sm:px-8 pt-6">
+      <header className="bg-[#075E54] text-white h-[180px] px-4 sm:px-8 pt-6">
         <div className="max-w-5xl mx-auto flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2.5 text-white">
             <WhatsAppBrandLogo size={32} />
@@ -364,13 +367,13 @@ export function ConnectWhatsAppPage({ initialMode = "login" }: { initialMode?: "
             <span>Back to Homepage</span>
           </Link>
         </div>
-      </div>
+      </header>
 
       {/* Main Card Overlapping Top Green Band (WhatsApp Web classic layout) */}
-      <div className="flex-1 px-4 pb-12 -mt-24">
+      <main className="flex-1 px-4 pb-12 -mt-24">
         <div className="max-w-4xl mx-auto bg-white rounded-2xl shadow-xl border border-[#E9EDEF] overflow-hidden">
           {checkingAuth ? (
-            <div className="p-12 text-center text-sm text-[#667781]">
+            <div className="p-12 text-center text-sm text-[#4A5861]">
               Verifying workspace session...
             </div>
           ) : !currentUser ? (
@@ -408,7 +411,7 @@ export function ConnectWhatsAppPage({ initialMode = "login" }: { initialMode?: "
                     </button>
                   </div>
                 </div>
-                <div className="text-[11px] text-[#667781] pt-6">
+                <div className="text-[11px] text-[#4A5861] pt-6">
                   Step 1 of 2: Account Authentication
                 </div>
               </div>
@@ -422,7 +425,7 @@ export function ConnectWhatsAppPage({ initialMode = "login" }: { initialMode?: "
                       setAuthError(null);
                     }}
                     className={`px-4 py-1.5 rounded-md text-xs font-semibold transition-colors ${
-                      authTab === "login" ? "bg-white text-[#075E54] shadow-sm" : "text-[#667781]"
+                      authTab === "login" ? "bg-white text-[#075E54] shadow-sm" : "text-[#4A5861]"
                     }`}
                   >
                     Login
@@ -434,7 +437,7 @@ export function ConnectWhatsAppPage({ initialMode = "login" }: { initialMode?: "
                       setAuthError(null);
                     }}
                     className={`px-4 py-1.5 rounded-md text-xs font-semibold transition-colors ${
-                      authTab === "register" ? "bg-white text-[#075E54] shadow-sm" : "text-[#667781]"
+                      authTab === "register" ? "bg-white text-[#075E54] shadow-sm" : "text-[#4A5861]"
                     }`}
                   >
                     Create Account
@@ -444,11 +447,15 @@ export function ConnectWhatsAppPage({ initialMode = "login" }: { initialMode?: "
                 <form onSubmit={handleAuthSubmit} className="space-y-4">
                   {authTab === "register" && (
                     <div>
-                      <label className="block text-xs font-medium text-[#54656F] mb-1">
+                      <label htmlFor="auth-name" className="block text-xs font-medium text-[#54656F] mb-1">
                         Full Name
                       </label>
                       <input
+                        id="auth-name"
+                        name="name"
                         type="text"
+                        required
+                        autoComplete="name"
                         value={name}
                         onChange={(e) => setName(e.target.value)}
                         placeholder="Your full name"
@@ -457,11 +464,15 @@ export function ConnectWhatsAppPage({ initialMode = "login" }: { initialMode?: "
                     </div>
                   )}
                   <div>
-                    <label className="block text-xs font-medium text-[#54656F] mb-1">
+                    <label htmlFor="auth-email" className="block text-xs font-medium text-[#54656F] mb-1">
                       Work Email
                     </label>
                     <input
+                      id="auth-email"
+                      name="email"
                       type="email"
+                      required
+                      autoComplete="email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="name@company.com"
@@ -469,20 +480,38 @@ export function ConnectWhatsAppPage({ initialMode = "login" }: { initialMode?: "
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-[#54656F] mb-1">
+                    <label htmlFor="auth-password" className="block text-xs font-medium text-[#54656F] mb-1">
                       Password
                     </label>
-                    <input
-                      type="password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Minimum 6 characters"
-                      className="w-full px-3.5 py-2.5 rounded-lg border border-[#D1D7DB] text-sm focus:outline-none focus:border-[#075E54]"
-                    />
+                    <div className="relative">
+                      <input
+                        id="auth-password"
+                        name="password"
+                        type={showPassword ? "text" : "password"}
+                        required
+                        autoComplete={authTab === "login" ? "current-password" : "new-password"}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Minimum 6 characters"
+                        className="w-full px-3.5 py-2.5 pr-10 rounded-lg border border-[#D1D7DB] text-sm focus:outline-none focus:border-[#075E54]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        aria-label={showPassword ? "Hide password" : "Show password"}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded text-[#54656F] hover:text-[#111B21]"
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
                   </div>
 
                   {authError && (
-                    <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-2">
+                    <div
+                      role="alert"
+                      aria-live="polite"
+                      className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-2"
+                    >
                       <AlertCircle className="w-4 h-4 shrink-0" />
                       <span>{authError}</span>
                     </div>
@@ -553,22 +582,24 @@ export function ConnectWhatsAppPage({ initialMode = "login" }: { initialMode?: "
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                   <div className="lg:col-span-7 space-y-4">
                     <div>
-                      <label className="block text-xs font-medium text-[#54656F] mb-1.5">
+                      <label htmlFor="connect-phone" className="block text-xs font-medium text-[#54656F] mb-1.5">
                         WhatsApp Business Phone Number
                       </label>
-                      <div className="flex gap-2">
+                      <div className="flex flex-col sm:flex-row gap-2">
                         <div className="relative flex items-center border border-[#D1D7DB] rounded-lg px-2.5 bg-white">
                           <CountryFlagBadge
                             colors={selectedCountry.colors}
                             code={selectedCountry.code}
                           />
                           <select
+                            id="connect-country"
+                            aria-label="Country dialing code"
                             value={selectedCountry.code}
                             onChange={(e) => {
                               const found = COUNTRIES.find((c) => c.code === e.target.value);
                               if (found) setSelectedCountry(found);
                             }}
-                            className="pl-2 pr-1 py-2 text-sm bg-transparent focus:outline-none"
+                            className="pl-2 pr-1 py-2 text-sm bg-transparent focus:outline-none flex-1"
                           >
                             {COUNTRIES.map((c) => (
                               <option key={c.code} value={c.code}>
@@ -578,7 +609,10 @@ export function ConnectWhatsAppPage({ initialMode = "login" }: { initialMode?: "
                           </select>
                         </div>
                         <input
+                          id="connect-phone"
+                          name="phone"
                           type="tel"
+                          autoComplete="tel-national"
                           value={phoneNumber}
                           onChange={(e) => setPhoneNumber(e.target.value)}
                           placeholder="415 890 4420"
@@ -594,10 +628,11 @@ export function ConnectWhatsAppPage({ initialMode = "login" }: { initialMode?: "
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                          <label className="block text-[11px] font-medium text-[#54656F] mb-1">
+                          <label htmlFor="meta-phone-id" className="block text-[11px] font-medium text-[#54656F] mb-1">
                             Phone Number ID
                           </label>
                           <input
+                            id="meta-phone-id"
                             type="text"
                             value={phoneNumberId}
                             onChange={(e) => setPhoneNumberId(e.target.value)}
@@ -606,10 +641,11 @@ export function ConnectWhatsAppPage({ initialMode = "login" }: { initialMode?: "
                           />
                         </div>
                         <div>
-                          <label className="block text-[11px] font-medium text-[#54656F] mb-1">
+                          <label htmlFor="meta-waba-id" className="block text-[11px] font-medium text-[#54656F] mb-1">
                             WABA ID (Optional)
                           </label>
                           <input
+                            id="meta-waba-id"
                             type="text"
                             value={wabaId}
                             onChange={(e) => setWabaId(e.target.value)}
@@ -619,10 +655,11 @@ export function ConnectWhatsAppPage({ initialMode = "login" }: { initialMode?: "
                         </div>
                       </div>
                       <div>
-                        <label className="block text-[11px] font-medium text-[#54656F] mb-1">
+                        <label htmlFor="meta-access-token" className="block text-[11px] font-medium text-[#54656F] mb-1">
                           System User Access Token
                         </label>
                         <input
+                          id="meta-access-token"
                           type="password"
                           value={accessToken}
                           onChange={(e) => setAccessToken(e.target.value)}
@@ -643,6 +680,8 @@ export function ConnectWhatsAppPage({ initialMode = "login" }: { initialMode?: "
                         {otpRequested && (
                           <div className="flex items-center gap-2">
                             <input
+                              id="meta-otp"
+                              aria-label="6-digit OTP code"
                               type="text"
                               value={otpCode}
                               onChange={(e) => setOtpCode(e.target.value)}
@@ -829,7 +868,7 @@ export function ConnectWhatsAppPage({ initialMode = "login" }: { initialMode?: "
             </div>
           )}
         </div>
-      </div>
+      </main>
     </div>
   );
 }

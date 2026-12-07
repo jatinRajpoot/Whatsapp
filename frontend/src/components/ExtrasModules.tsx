@@ -82,6 +82,7 @@ export function StatusModule({
                   <button
                     key={c}
                     type="button"
+                    aria-label={`Select background color ${c}`}
                     onClick={() => setBgColor(c)}
                     className={`w-5 h-5 rounded-full border-2 ${
                       bgColor === c ? "border-[#111B21]" : "border-transparent"

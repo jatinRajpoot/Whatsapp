@@ -1,13 +1,16 @@
 import csv
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 import io
 import json
+import logging
+import mimetypes
 import os
 import random
+import re
 import threading
 import time
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 from flask import Flask, Response, g, jsonify, request, send_from_directory
 from flask_cors import CORS
@@ -15,6 +18,7 @@ from flask_socketio import SocketIO, emit, join_room
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 import openpyxl
 import requests as http_requests
+from sqlalchemy.orm import joinedload
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 
@@ -44,6 +48,12 @@ from whatsapp_cloud import WhatsAppCloudClient
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
+logger = logging.getLogger("wa_platform")
 
 
 def _load_env_file():
@@ -131,7 +141,6 @@ def enforce_api_auth():
         "/api/auth/login",
         "/api/auth/logout",
         "/api/auth/me",
-        "/api/auth/otp/",
         "/api/webhook/whatsapp",
         "/api/uploads/",
         "/api/sample-files/",
@@ -145,18 +154,34 @@ def enforce_api_auth():
     return None
 
 
+@app.after_request
+def add_security_headers(response):
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    return response
+
+
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
 with app.app_context():
     db.create_all()
-    # Lightweight schema migration if existing DB lacks wa_message_id
-    try:
-        db.session.execute(db.text("SELECT wa_message_id FROM messages LIMIT 1"))
-    except Exception:
-        db.session.rollback()
+    # Lightweight schema migration if existing DB lacks wa_message_id or error_message
+    for _col_sql in (
+        "ALTER TABLE messages ADD COLUMN wa_message_id VARCHAR(160) DEFAULT ''",
+        "ALTER TABLE messages ADD COLUMN error_message TEXT DEFAULT ''",
+    ):
+        _col_name = _col_sql.split("ADD COLUMN ")[1].split()[0]
         try:
-            db.session.execute(db.text("ALTER TABLE messages ADD COLUMN wa_message_id VARCHAR(160) DEFAULT ''"))
-            db.session.commit()
+            db.session.execute(db.text(f"SELECT {_col_name} FROM messages LIMIT 1"))
         except Exception:
             db.session.rollback()
+            try:
+                db.session.execute(db.text(_col_sql))
+                db.session.commit()
+            except Exception:
+                db.session.rollback()
 
     seed_database()
     # Sync .env WhatsApp Cloud credentials into IntegrationSettings
@@ -170,6 +195,8 @@ with app.app_context():
             _s.access_token_secret = os.environ["META_ACCESS_TOKEN"]
         if os.environ.get("META_WEBHOOK_VERIFY_TOKEN"):
             _s.webhook_verify_token = os.environ["META_WEBHOOK_VERIFY_TOKEN"]
+        if os.environ.get("META_WEBHOOK_URL"):
+            _s.webhook_url = os.environ["META_WEBHOOK_URL"]
         if META_API_VERSION:
             _s.api_version = META_API_VERSION
 
@@ -185,6 +212,8 @@ with app.app_context():
                     _admin.whatsapp_connected = True
                     _admin.whatsapp_mode = "live"
                     _admin.connected_phone = _s.phone_number_display
+            if _s.waba_id:
+                WhatsAppCloudClient.subscribe_waba_to_app(_s.waba_id, _s.access_token_secret, _s.api_version)
         db.session.commit()
 
 
@@ -223,9 +252,88 @@ def _schedule_status_progression(message_id: int, conversation_id: int):
     threading.Thread(target=worker, daemon=True).start()
 
 
-def _trigger_customer_simulation(conversation_id: int, outgoing_text: str):
-    """Runs automation or simulated customer reply asynchronously only when requested."""
-    pass
+def _find_contact_by_wa_phone(raw_phone: str) -> Contact | None:
+    """Match an incoming Meta WhatsApp ID/phone against local contacts."""
+    digits = "".join(ch for ch in (raw_phone or "") if ch.isdigit())
+    if not digits:
+        return None
+    candidates = [raw_phone, f"+{digits}", digits]
+    if len(digits) > 10:
+        candidates.append(digits[-10:])
+    return Contact.query.filter(Contact.phone.in_(candidates)).first()
+
+
+def _is_customer_service_window_open(conv: Conversation) -> bool:
+    """Return True if the contact sent an inbound WhatsApp message within the last 24 hours."""
+    if not conv or conv.is_group or not conv.id:
+        return False
+    last_inbound = (
+        db.session.query(db.func.max(Message.created_at))
+        .filter(Message.conversation_id == conv.id, Message.sender_type == "contact")
+        .scalar()
+    )
+    if last_inbound is None:
+        return False
+    if last_inbound.tzinfo is None:
+        last_inbound = last_inbound.replace(tzinfo=timezone.utc)
+    return (datetime.now(timezone.utc) - last_inbound) < timedelta(hours=24)
+
+
+def _dispatch_live_message(
+    conv: Conversation,
+    msg: Message,
+    template_name: str = "",
+    template_language: str = "en_US",
+    template_params: list | None = None,
+) -> dict:
+    """Dispatch an outbound message through Meta Cloud API when live credentials are active."""
+    settings = IntegrationSettings.query.first()
+    if not settings or not conv.contact or not conv.contact.phone:
+        return {"mode": "sandbox", "status": "sent"}
+
+    client = WhatsAppCloudClient(settings.phone_number_id, settings.access_token_secret, settings.api_version)
+    if not client.is_live_configured:
+        return {"mode": "sandbox", "status": "sent"}
+
+    phone = conv.contact.phone.strip()
+    if msg.msg_type == "template" and template_name:
+        meta_result = client.send_template_message(
+            phone, template_name, template_language or "en_US", template_params or None
+        )
+    elif msg.msg_type in ("image", "video", "audio", "document") and (msg.media_url or "").startswith("/api/uploads/"):
+        stored_name = unquote(msg.media_url.split("/api/uploads/", 1)[1])
+        file_path = os.path.join(UPLOAD_DIR, os.path.basename(stored_name))
+        if os.path.exists(file_path):
+            mime_type = mimetypes.guess_type(file_path)[0] or "application/octet-stream"
+            up_res = client.upload_media(file_path, mime_type)
+            if up_res.get("ok"):
+                caption = msg.content if msg.content and msg.content != msg.media_name else ""
+                meta_result = client.send_media_message(
+                    phone, msg.msg_type, up_res["media_id"], caption=caption, filename=msg.media_name
+                )
+            else:
+                meta_result = {"mode": "live", "status": "failed", "error": up_res.get("error", "Media upload failed")}
+        else:
+            meta_result = {"mode": "live", "status": "failed", "error": "Uploaded media file not found on server."}
+    elif msg.msg_type == "interactive" and msg.interactive_data_json:
+        meta_result = client.send_interactive_message(phone, json.loads(msg.interactive_data_json))
+    else:
+        meta_result = client.send_text_message(phone, msg.content)
+
+    if meta_result.get("mode") == "live":
+        msg.wa_message_id = meta_result.get("wamid", "")
+        msg.status = meta_result.get("status", "sent")
+        if msg.status == "failed":
+            msg.error_message = meta_result.get("error", "Meta Cloud API delivery failed")
+            db.session.add(ActivityLog(
+                event_type="whatsapp_error",
+                title=f"Delivery failed to {conv.contact.name}",
+                description=f"{phone}: {msg.error_message}",
+                status="error",
+            ))
+        conv.last_message_status = msg.status
+        db.session.commit()
+    return meta_result
 
 
 # --- Health & Public Inquiry ---
@@ -237,11 +345,13 @@ def health():
 @app.route("/api/contact-inquiry", methods=["POST"])
 def contact_inquiry():
     data = request.get_json() or {}
-    name = (data.get("name") or "").strip()
-    email = (data.get("email") or "").strip()
-    message = (data.get("message") or "").strip()
+    name = (data.get("name") or "").strip()[:120]
+    email = (data.get("email") or "").strip()[:180]
+    message = (data.get("message") or "").strip()[:2000]
     if not name or not email or not message:
         return jsonify({"error": "Name, email, and message are required"}), 400
+    if not _EMAIL_RE.match(email):
+        return jsonify({"error": "Please provide a valid email address"}), 400
     db.session.add(ActivityLog(
         event_type="inquiry",
         title=f"Website inquiry from {name}",
@@ -261,7 +371,7 @@ def register_user():
     password = data.get("password") or ""
     phone = (data.get("phone") or "").strip()
 
-    if not name or not email or len(password) < 6:
+    if not name or not _EMAIL_RE.match(email) or len(password) < 6:
         return jsonify({"error": "Name, valid email, and password (min 6 characters) are required"}), 400
     if UserAccount.query.filter_by(email=email).first():
         return jsonify({"error": "An account with this email already exists"}), 409
@@ -446,10 +556,21 @@ def list_conversations():
     flt = (request.args.get("filter") or "all").lower()
     q = (request.args.get("q") or "").strip().lower()
 
-    convs = Conversation.query.order_by(Conversation.is_pinned.desc(), Conversation.last_message_at.desc()).all()
+    convs = (
+        Conversation.query.options(joinedload(Conversation.contact))
+        .order_by(Conversation.is_pinned.desc(), Conversation.last_message_at.desc())
+        .all()
+    )
+    inbound_rows = (
+        db.session.query(Message.conversation_id, db.func.max(Message.created_at))
+        .filter(Message.sender_type == "contact")
+        .group_by(Message.conversation_id)
+        .all()
+    )
+    inbound_map = {cid: ts for cid, ts in inbound_rows}
     results = []
     for c in convs:
-        d = c.to_dict()
+        d = c.to_dict(last_inbound_at=inbound_map.get(c.id), _inbound_loaded=True)
         if flt == "archived":
             if not d["is_archived"]:
                 continue
@@ -585,6 +706,30 @@ def send_message(conv_id):
     if not content and not media_url:
         return jsonify({"error": "Message content or attachment is required"}), 400
 
+    # Enforce Meta 24-hour customer service window for live non-template outbound messages
+    if sender_type == "agent" and not conv.is_group and conv.contact:
+        _settings = IntegrationSettings.query.first()
+        _client = (
+            WhatsAppCloudClient(_settings.phone_number_id, _settings.access_token_secret, _settings.api_version)
+            if _settings
+            else None
+        )
+        if _client and _client.is_live_configured:
+            if not WhatsAppCloudClient.is_valid_e164_phone(conv.contact.phone):
+                return jsonify({
+                    "error": f"Invalid phone number '{conv.contact.phone}' for {conv.contact.name}. Include country code (e.g. +919050583424).",
+                }), 400
+            if msg_type != "template" and not _is_customer_service_window_open(conv):
+                logger.info(
+                    "Blocked live non-template send to conv=%s (%s): 24h customer service window closed",
+                    conv.id,
+                    conv.contact.phone,
+                )
+                return jsonify({
+                    "error": f"24-hour customer service window is closed for {conv.contact.name}. Send an approved WhatsApp template message first to open the conversation.",
+                    "window_closed": True,
+                }), 422
+
     reply_preview = None
     if reply_to_id:
         ref = Message.query.get(reply_to_id)
@@ -633,16 +778,14 @@ def send_message(conv_id):
 
     # Dispatch via Meta Cloud API if live token is configured
     meta_result = {"mode": "sandbox", "status": "sent"}
-    if sender_type == "agent" and conv.contact and msg_type == "text":
-        settings = IntegrationSettings.query.first()
-        if settings:
-            client = WhatsAppCloudClient(settings.phone_number_id, settings.access_token_secret, settings.api_version)
-            meta_result = client.send_text_message(conv.contact.phone, content)
-            if meta_result.get("mode") == "live":
-                msg.wa_message_id = meta_result.get("wamid", "")
-                msg.status = meta_result.get("status", "sent")
-                conv.last_message_status = msg.status
-                db.session.commit()
+    if sender_type == "agent":
+        meta_result = _dispatch_live_message(
+            conv,
+            msg,
+            template_name=(data.get("template_name") or "").strip(),
+            template_language=(data.get("template_language") or "en_US").strip(),
+            template_params=data.get("template_params") or None,
+        )
 
     msg_dict = msg.to_dict()
     socketio.emit("message:new", msg_dict)
@@ -699,10 +842,12 @@ def forward_message():
         conv.last_message_sender = "agent"
         conv.last_message_status = "sent"
         conv.last_message_at = datetime.now(timezone.utc)
+        res = _dispatch_live_message(conv, m)
         forwarded.append(m.to_dict())
         socketio.emit("message:new", m.to_dict())
         socketio.emit("conversation:updated", conv.to_dict())
-        _schedule_status_progression(m.id, conv.id)
+        if res.get("mode") != "live":
+            _schedule_status_progression(m.id, conv.id)
 
     db.session.commit()
     return jsonify({"forwarded": forwarded})
@@ -746,7 +891,11 @@ def upload_file():
 
 @app.route("/api/uploads/<path:filename>", methods=["GET"])
 def serve_upload(filename):
-    return send_from_directory(UPLOAD_DIR, filename)
+    ext = os.path.splitext(filename)[1].lower()
+    force_download = ext in (".svg", ".html", ".htm", ".js", ".xml", ".xhtml")
+    resp = send_from_directory(UPLOAD_DIR, filename, as_attachment=force_download)
+    resp.headers["Cache-Control"] = "public, max-age=86400"
+    return resp
 
 
 @app.route("/api/sample-files/<path:filename>", methods=["GET"])
@@ -962,14 +1111,23 @@ def send_broadcast(bid):
             sender_name="Broadcast",
             content=text,
             msg_type="text",
-            status="delivered",
+            status="sent",
         )
         db.session.add(msg)
+        db.session.flush()
         conv.last_message_preview = text[:95]
         conv.last_message_sender = "agent"
-        conv.last_message_status = "delivered"
+        conv.last_message_status = "sent"
         conv.last_message_at = datetime.now(timezone.utc)
-        sent += 1
+        res = _dispatch_live_message(conv, msg)
+        if res.get("mode") != "live":
+            msg.status = "delivered"
+            conv.last_message_status = "delivered"
+            _schedule_status_progression(msg.id, conv.id)
+        socketio.emit("message:new", msg.to_dict())
+        socketio.emit("conversation:updated", conv.to_dict())
+        if res.get("status") != "failed":
+            sent += 1
 
     b.total_sent = (b.total_sent or 0) + sent
     b.last_sent_at = datetime.now(timezone.utc)
@@ -1394,15 +1552,41 @@ def dispatch_scheduled_campaign(cid):
     if camp.status == "Completed":
         return jsonify({"campaign": camp.to_dict()})
     contacts = Contact.query.all()
+    tpl = Template.query.get(camp.template_id) if camp.template_id else None
+    settings = IntegrationSettings.query.first()
+    client = WhatsAppCloudClient(
+        settings.phone_number_id if settings else "",
+        settings.access_token_secret if settings else "",
+        settings.api_version if settings else "v20.0",
+    )
+    delivered = 0
+    read = 0
+    failed = 0
+    for c in contacts:
+        if client.is_live_configured and tpl:
+            send_res = client.send_template_message(c.phone, tpl.name, tpl.language or "en_US")
+            if send_res.get("status") == "failed":
+                st = "failed"
+                err = send_res.get("error", "Meta Cloud API delivery failed")
+                failed += 1
+            else:
+                st = "sent"
+                err = ""
+                delivered += 1
+        else:
+            st = "read"
+            err = ""
+            delivered += 1
+            read += 1
+        db.session.add(CampaignLog(campaign_id=camp.id, contact_id=c.id, contact_name=c.name, phone=c.phone, status=st, error_message=err))
+
     camp.total_recipients = len(contacts)
     camp.sent_count = len(contacts)
-    camp.delivered_count = len(contacts)
-    camp.read_count = max(0, len(contacts) - 2)
-    camp.failed_count = 0
+    camp.delivered_count = delivered
+    camp.read_count = read
+    camp.failed_count = failed
     camp.status = "Completed"
-    for c in contacts:
-        db.session.add(CampaignLog(campaign_id=camp.id, contact_id=c.id, contact_name=c.name, phone=c.phone, status="read"))
-    db.session.add(ActivityLog(event_type="campaign", title=f"Scheduled campaign executed: {camp.name}", description=f"Delivered to {len(contacts)} contacts.", status="success"))
+    db.session.add(ActivityLog(event_type="campaign", title=f"Scheduled campaign executed: {camp.name}", description=f"Dispatched to {len(contacts)} contacts ({delivered} sent/delivered, {failed} failed).", status="success" if failed == 0 else "warning"))
     db.session.commit()
     return jsonify({"campaign": camp.to_dict()})
 
@@ -1755,21 +1939,31 @@ def verify_whatsapp_webhook():
     token = request.args.get("hub.verify_token")
     challenge = request.args.get("hub.challenge")
     s = IntegrationSettings.query.first()
-    expected = s.webhook_verify_token if s else ""
+    expected = (s.webhook_verify_token if s and s.webhook_verify_token else os.environ.get("META_WEBHOOK_VERIFY_TOKEN", ""))
     if mode == "subscribe" and token and token == expected:
+        logger.info("Meta webhook GET verification succeeded.")
         return Response(challenge or "", status=200, mimetype="text/plain")
+    logger.warning("Meta webhook GET verification failed (mode=%s).", mode)
     return jsonify({"error": "Webhook verification failed"}), 403
 
 
 @app.route("/api/webhook/whatsapp", methods=["POST"])
 def receive_whatsapp_webhook():
     sig_header = request.headers.get("X-Hub-Signature-256", "")
-    if META_APP_SECRET and sig_header:
+    if META_APP_SECRET:
         if not WhatsAppCloudClient.verify_webhook_signature(request.get_data(), sig_header, META_APP_SECRET):
+            logger.warning("Rejected webhook POST: invalid or missing X-Hub-Signature-256")
             return jsonify({"error": "Invalid X-Hub-Signature-256"}), 403
 
     payload = request.get_json() or {}
     entries = payload.get("entry", [])
+    logger.info("Meta webhook POST received: entries=%d", len(entries))
+    settings = IntegrationSettings.query.first()
+    wa_client = (
+        WhatsAppCloudClient(settings.phone_number_id, settings.access_token_secret, settings.api_version)
+        if settings
+        else None
+    )
     processed = 0
 
     for entry in entries:
@@ -1778,15 +1972,60 @@ def receive_whatsapp_webhook():
             contacts_meta = {c.get("wa_id"): c.get("profile", {}).get("name", "") for c in value.get("contacts", [])}
             for incoming in value.get("messages", []):
                 wa_from = incoming.get("from", "")
+                wa_msg_id = incoming.get("id", "")
                 if not wa_from:
                     continue
-                phone = wa_from if wa_from.startswith("+") else f"+{wa_from}"
-                text_body = incoming.get("text", {}).get("body", "")
-                if not text_body and incoming.get("interactive"):
-                    inter = incoming["interactive"]
-                    text_body = inter.get("button_reply", {}).get("title") or inter.get("list_reply", {}).get("title") or "Interactive reply"
+                if wa_msg_id and Message.query.filter_by(wa_message_id=wa_msg_id).first():
+                    continue
 
-                contact = Contact.query.filter((Contact.phone == phone) | (Contact.phone == wa_from)).first()
+                raw_ts = incoming.get("timestamp")
+                try:
+                    msg_dt = datetime.fromtimestamp(int(raw_ts), tz=timezone.utc) if raw_ts else datetime.now(timezone.utc)
+                except (ValueError, TypeError, OSError):
+                    msg_dt = datetime.now(timezone.utc)
+
+                phone = wa_from if wa_from.startswith("+") else f"+{wa_from}"
+                in_type = incoming.get("type", "text")
+                msg_type = "text"
+                media_url = ""
+                media_name = ""
+                media_size = ""
+                text_body = ""
+
+                if in_type == "text":
+                    text_body = incoming.get("text", {}).get("body", "")
+                elif in_type == "interactive":
+                    inter = incoming.get("interactive", {})
+                    text_body = (
+                        inter.get("button_reply", {}).get("title")
+                        or inter.get("list_reply", {}).get("title")
+                        or "Interactive reply"
+                    )
+                elif in_type == "button":
+                    text_body = incoming.get("button", {}).get("text", "") or "Template button reply"
+                elif in_type in ("image", "video", "audio", "document", "sticker"):
+                    media_obj = incoming.get(in_type, {})
+                    msg_type = in_type if in_type != "sticker" else "image"
+                    media_name = media_obj.get("filename", "")
+                    caption = media_obj.get("caption", "")
+                    media_id = media_obj.get("id", "")
+                    if media_id and wa_client and wa_client.is_live_configured:
+                        dl = wa_client.download_media(media_id, UPLOAD_DIR, fallback_name=media_name)
+                        if dl.get("ok"):
+                            media_url = f"/api/uploads/{quote(dl['stored_name'])}"
+                            media_name = media_name or dl.get("name", "")
+                            media_size = dl.get("size", "")
+                    text_body = caption or media_name or f"[{in_type.title()}]"
+                elif in_type == "location":
+                    loc = incoming.get("location", {})
+                    text_body = f"Location shared: {loc.get('name', '')} ({loc.get('latitude')}, {loc.get('longitude')})".strip()
+                elif in_type == "reaction":
+                    rx = incoming.get("reaction", {})
+                    text_body = f"Reacted {rx.get('emoji', '')}".strip() or "Reaction"
+                else:
+                    text_body = f"[{in_type} message]"
+
+                contact = _find_contact_by_wa_phone(wa_from)
                 is_new = False
                 if not contact:
                     is_new = True
@@ -1798,6 +2037,8 @@ def receive_whatsapp_webhook():
                     )
                     db.session.add(contact)
                     db.session.flush()
+                elif contacts_meta.get(wa_from) and contact.name.startswith("WhatsApp User"):
+                    contact.name = contacts_meta[wa_from]
 
                 conv = Conversation.query.filter_by(contact_id=contact.id, is_group=False).first()
                 if not conv:
@@ -1810,16 +2051,34 @@ def receive_whatsapp_webhook():
                     sender_type="contact",
                     sender_name=contact.name,
                     content=text_body or "[Media Message]",
-                    msg_type="text",
+                    msg_type=msg_type,
+                    media_url=media_url,
+                    media_name=media_name,
+                    media_size=media_size,
                     status="read",
+                    wa_message_id=wa_msg_id,
+                    created_at=msg_dt,
                 )
                 db.session.add(msg)
                 conv.last_message_preview = (text_body or "[Media Message]")[:95]
                 conv.last_message_sender = "contact"
                 conv.last_message_status = "read"
-                conv.last_message_at = datetime.now(timezone.utc)
+                conv.last_message_at = msg_dt
                 conv.unread_count = (conv.unread_count or 0) + 1
+
+                today_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+                metric = DailyMetric.query.filter_by(date_iso=today_iso).first()
+                if metric:
+                    metric.messages_received += 1
+
+                db.session.add(ActivityLog(
+                    event_type="webhook",
+                    title=f"Inbound WhatsApp from {contact.name}",
+                    description=(text_body or "[Media Message]")[:120],
+                    status="info",
+                ))
                 db.session.commit()
+                logger.info("Saved inbound WhatsApp message id=%s from=%s wamid=%s", msg.id, phone, wa_msg_id)
 
                 socketio.emit("message:new", msg.to_dict())
                 socketio.emit("conversation:updated", conv.to_dict())
@@ -1831,20 +2090,45 @@ def receive_whatsapp_webhook():
                     socketio.emit("conversation:updated", conv.to_dict())
                 processed += 1
 
-            # Process real Meta delivery & read receipt webhooks
+            # Process real Meta delivery, read & failure receipt webhooks
             for st_evt in value.get("statuses", []):
                 wamid = st_evt.get("id", "")
                 new_status = st_evt.get("status", "")
                 if not wamid or new_status not in ("sent", "delivered", "read", "failed"):
                     continue
+                err_text = ""
+                if new_status == "failed":
+                    errs = st_evt.get("errors") or []
+                    if errs:
+                        e0 = errs[0]
+                        code = e0.get("code", "")
+                        title = e0.get("title") or e0.get("message") or "Delivery failed"
+                        details = e0.get("error_data", {}).get("details", "")
+                        err_text = f"{code}: {title}" if code else title
+                        if details and details not in err_text:
+                            err_text = f"{err_text} ({details})"
                 msg = Message.query.filter_by(wa_message_id=wamid).first()
                 if msg:
                     msg.status = new_status
+                    if err_text:
+                        msg.error_message = err_text
+                        db.session.add(ActivityLog(
+                            event_type="whatsapp_error",
+                            title="Webhook delivery failure",
+                            description=f"WAMID {wamid[:24]}...: {err_text}",
+                            status="error",
+                        ))
                     conv = Conversation.query.get(msg.conversation_id)
                     if conv and conv.last_message_sender == "agent":
                         conv.last_message_status = new_status
                     db.session.commit()
-                    socketio.emit("message:status", {"id": msg.id, "conversation_id": msg.conversation_id, "status": new_status})
+                    logger.info("Webhook status update wamid=%s -> %s %s", wamid, new_status, err_text)
+                    socketio.emit("message:status", {
+                        "id": msg.id,
+                        "conversation_id": msg.conversation_id,
+                        "status": new_status,
+                        "error_message": msg.error_message or "",
+                    })
                     if conv:
                         socketio.emit("conversation:updated", conv.to_dict())
                     processed += 1

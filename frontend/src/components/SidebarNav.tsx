@@ -95,7 +95,9 @@ export function SidebarNav({
             <button
               type="button"
               onClick={() => setExpanded((prev) => !prev)}
-              className="p-1 rounded-md text-[#667781] hover:bg-[#E9EDEF] hover:text-[#111B21] transition-colors"
+              className="p-1 rounded-md text-[#54656F] hover:bg-[#E9EDEF] hover:text-[#111B21] transition-colors"
+              aria-label={expanded ? "Collapse navigation" : "Expand navigation"}
+              aria-expanded={expanded}
               title={expanded ? "Collapse navigation" : "Expand navigation"}
             >
               {expanded ? (
@@ -116,6 +118,8 @@ export function SidebarNav({
                   key={item.id}
                   type="button"
                   onClick={() => onSelect(item.id)}
+                  aria-label={item.label}
+                  aria-current={isActive ? "page" : undefined}
                   title={!expanded ? item.label : undefined}
                   className={`relative flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
                     isActive
@@ -131,7 +135,7 @@ export function SidebarNav({
                         expanded
                           ? "ml-auto px-1.5 py-0.5 text-[11px]"
                           : "absolute top-1.5 right-1.5 px-1 min-w-[17px] h-[17px] text-[10px] flex items-center justify-center"
-                      } rounded-full bg-[#25D366] text-white font-semibold leading-none`}
+                      } rounded-full bg-[#075E54] text-white font-semibold leading-none`}
                     >
                       {unreadTotal}
                     </span>
@@ -247,7 +251,7 @@ export function SidebarNav({
               <Icon className="w-5 h-5" />
               <span>{item.label.split(" ")[0]}</span>
               {item.id === "chats" && unreadTotal > 0 && (
-                <span className="absolute top-0.5 right-1 px-1 min-w-[15px] h-[15px] rounded-full bg-[#25D366] text-white text-[9px] flex items-center justify-center font-semibold">
+                <span className="absolute top-0.5 right-1 px-1 min-w-[15px] h-[15px] rounded-full bg-[#075E54] text-white text-[9px] flex items-center justify-center font-semibold">
                   {unreadTotal}
                 </span>
               )}
@@ -257,10 +261,12 @@ export function SidebarNav({
         <button
           type="button"
           onClick={() => setMobileMoreOpen((p) => !p)}
+          aria-label="More navigation sections"
+          aria-expanded={mobileMoreOpen}
           className={`flex flex-col items-center gap-0.5 px-2 py-1 rounded-md text-[10px] font-medium ${
-            ["automation", "campaigns", "templates", "analytics", "settings"].includes(activeSection)
+            !["chats", "status", "channels", "communities"].includes(activeSection)
               ? "text-[#075E54]"
-              : "text-[#667781]"
+              : "text-[#54656F]"
           }`}
         >
           <Settings className="w-5 h-5" />

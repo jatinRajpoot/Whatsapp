@@ -200,10 +200,23 @@ export function ChatWorkspace({
       }
     };
 
-    const handleStatus = (payload: { id: number; conversation_id: number; status: Message["status"] }) => {
+    const handleStatus = (payload: {
+      id: number;
+      conversation_id: number;
+      status: Message["status"];
+      error_message?: string;
+    }) => {
       if (payload.conversation_id === activeConversationId) {
         setMessages((prev) =>
-          prev.map((m) => (m.id === payload.id ? { ...m, status: payload.status } : m))
+          prev.map((m) =>
+            m.id === payload.id
+              ? {
+                  ...m,
+                  status: payload.status,
+                  error_message: payload.error_message ?? m.error_message,
+                }
+              : m
+          )
         );
       }
     };
@@ -288,7 +301,11 @@ export function ChatWorkspace({
         onNotify("error", res.meta_result.error || "Meta Cloud API delivery failed");
       }
     } catch (err: any) {
-      onNotify("error", err.message || "Failed to send message");
+      const msg = err.message || "Failed to send message";
+      onNotify("error", msg);
+      if (msg.toLowerCase().includes("24-hour customer service window")) {
+        setTemplatePickerOpen(true);
+      }
     } finally {
       setSending(false);
     }
@@ -531,6 +548,52 @@ export function ChatWorkspace({
     setDraft(text);
     setTemplatePickerOpen(false);
     setAttachMenuOpen(false);
+  };
+
+  const handleSendTemplate = async (tpl: Template) => {
+    if (!activeConversationId || sending) return;
+    let text = tpl.body_text;
+    const params: string[] = [];
+    (tpl.sample_values || []).forEach((val, idx) => {
+      const placeholder = `{{${idx + 1}}}`;
+      if (text.includes(placeholder)) {
+        params.push(val);
+      }
+      text = text.replace(placeholder, val);
+    });
+
+    setSending(true);
+    try {
+      const res = await apiRequest<{
+        message: Message;
+        meta_result?: { mode?: string; status?: string; error?: string };
+      }>(`/api/conversations/${activeConversationId}/messages`, {
+        method: "POST",
+        body: JSON.stringify({
+          sender_type: "agent",
+          content: text,
+          msg_type: "template",
+          template_name: tpl.name,
+          template_language: tpl.language || "en_US",
+          template_params: params.length > 0 ? params : undefined,
+        }),
+      });
+      setMessages((prev) =>
+        prev.some((m) => m.id === res.message.id) ? prev : [...prev, res.message]
+      );
+      setTemplatePickerOpen(false);
+      setAttachMenuOpen(false);
+      onConversationsRefresh();
+      if (res.meta_result?.mode === "live" && res.meta_result?.status === "failed") {
+        onNotify("error", res.meta_result.error || "Meta template delivery failed");
+      } else {
+        onNotify("success", `Template '${tpl.name}' sent`);
+      }
+    } catch (err: any) {
+      onNotify("error", err.message || "Failed to send template");
+    } finally {
+      setSending(false);
+    }
   };
 
   // Group messages with date separators
@@ -1222,6 +1285,13 @@ export function ChatWorkspace({
                             )
                           )}
 
+                          {/* Failure Reason (if Meta rejected / webhook failed) */}
+                          {m.status === "failed" && m.error_message && (
+                            <div className="mt-1.5 px-2 py-1 rounded bg-red-50 border border-red-200 text-[11px] text-red-700 leading-snug">
+                              {m.error_message}
+                            </div>
+                          )}
+
                           {/* Timestamp + Ticks */}
                           <div className="flex items-center justify-end gap-1 mt-0.5 -mb-0.5 text-[10.5px] text-[#667781]">
                             <span>{formatTime(m.created_at)}</span>
@@ -1329,6 +1399,43 @@ export function ChatWorkspace({
                 >
                   <X className="w-4 h-4" />
                 </button>
+              </div>
+            )}
+
+            {/* 24-Hour Meta Customer Service Window Indicator */}
+            {activeConversation && !activeConversation.is_group && (
+              <div
+                className={`px-4 py-1.5 border-t flex items-center justify-between gap-2 text-xs ${
+                  activeConversation.customer_service_window_open
+                    ? "bg-[#E7FCE3]/70 border-[#25D366]/25 text-[#075E54]"
+                    : "bg-amber-50 border-amber-200 text-amber-900"
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      activeConversation.customer_service_window_open ? "bg-[#25D366]" : "bg-amber-500"
+                    }`}
+                  />
+                  <span className="truncate font-medium">
+                    {activeConversation.customer_service_window_open
+                      ? `24h Customer Service Window open${
+                          activeConversation.window_expires_at
+                            ? ` (until ${formatListTimestamp(activeConversation.window_expires_at)} ${formatTime(activeConversation.window_expires_at)})`
+                            : ""
+                        }`
+                      : "24h customer service window closed — Send an approved template message first"}
+                  </span>
+                </div>
+                {!activeConversation.customer_service_window_open && (
+                  <button
+                    type="button"
+                    onClick={() => setTemplatePickerOpen(true)}
+                    className="px-2.5 py-1 rounded-md bg-[#075E54] hover:bg-[#064e46] text-white text-[11px] font-semibold shrink-0"
+                  >
+                    Send Template
+                  </button>
+                )}
               </div>
             )}
 
@@ -1511,20 +1618,35 @@ export function ChatWorkspace({
               {templates
                 .filter((t) => t.status === "APPROVED")
                 .map((t) => (
-                  <button
+                  <div
                     key={t.id}
-                    type="button"
-                    onClick={() => insertTemplateIntoComposer(t)}
-                    className="w-full text-left p-3.5 rounded-lg border border-[#E9EDEF] hover:border-[#075E54] hover:bg-[#F0F2F5]/60 transition-colors"
+                    className="w-full text-left p-3.5 rounded-lg border border-[#E9EDEF] hover:border-[#075E54] bg-white transition-colors space-y-2"
                   >
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-sm font-semibold text-[#111B21]">{t.name}</span>
-                      <span className="px-2 py-0.5 rounded bg-[#E7FCE3] text-[#075E54] text-[10px] font-semibold">
-                        {t.category}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-semibold text-[#111B21] truncate">{t.name}</span>
+                      <span className="px-2 py-0.5 rounded bg-[#E7FCE3] text-[#075E54] text-[10px] font-semibold shrink-0">
+                        {t.category} · {t.language || "en_US"}
                       </span>
                     </div>
                     <p className="text-xs text-[#667781] line-clamp-2">{t.body_text}</p>
-                  </button>
+                    <div className="flex items-center justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => insertTemplateIntoComposer(t)}
+                        className="px-2.5 py-1 rounded-md border border-[#D1D7DB] text-[11px] font-medium text-[#111B21] hover:bg-[#F0F2F5]"
+                      >
+                        Insert as Text
+                      </button>
+                      <button
+                        type="button"
+                        disabled={sending}
+                        onClick={() => handleSendTemplate(t)}
+                        className="px-3 py-1 rounded-md bg-[#075E54] hover:bg-[#064e46] text-white text-[11px] font-semibold disabled:opacity-60"
+                      >
+                        Send via Meta API
+                      </button>
+                    </div>
+                  </div>
                 ))}
             </div>
           </div>

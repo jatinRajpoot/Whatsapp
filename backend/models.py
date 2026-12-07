@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 from flask_sqlalchemy import SQLAlchemy
 
@@ -94,8 +94,25 @@ class Conversation(db.Model):
 
     contact = db.relationship("Contact", lazy="joined")
 
-    def to_dict(self):
+    def to_dict(self, last_inbound_at=None, _inbound_loaded=False):
         contact_data = self.contact.to_dict() if self.contact else None
+        if not _inbound_loaded and not self.is_group and self.id:
+            last_inbound_at = (
+                db.session.query(db.func.max(Message.created_at))
+                .filter(Message.conversation_id == self.id, Message.sender_type == "contact")
+                .scalar()
+            )
+        window_open = False
+        window_expires_at = None
+        if not self.is_group and last_inbound_at is not None:
+            inbound_utc = (
+                last_inbound_at.replace(tzinfo=timezone.utc)
+                if last_inbound_at.tzinfo is None
+                else last_inbound_at
+            )
+            expires = inbound_utc + timedelta(hours=24)
+            window_open = datetime.now(timezone.utc) < expires
+            window_expires_at = iso_dt(expires)
         return {
             "id": self.id,
             "contact_id": self.contact_id,
@@ -119,6 +136,9 @@ class Conversation(db.Model):
             "last_message_status": self.last_message_status or "read",
             "last_message_sender": self.last_message_sender or "contact",
             "last_message_at": iso_dt(self.last_message_at),
+            "last_inbound_at": iso_dt(last_inbound_at),
+            "customer_service_window_open": window_open,
+            "window_expires_at": window_expires_at,
         }
 
 
@@ -158,6 +178,7 @@ class Message(db.Model):
     audio_duration = db.Column(db.String(20), default="")
     status = db.Column(db.String(20), default="sent")  # sent, delivered, read, failed
     wa_message_id = db.Column(db.String(160), default="", index=True)
+    error_message = db.Column(db.Text, default="")
     reply_to_id = db.Column(db.Integer, nullable=True)
     reply_preview_json = db.Column(db.Text, default="")
     forwarded_from = db.Column(db.Boolean, default=False)
@@ -178,6 +199,7 @@ class Message(db.Model):
             "audio_duration": self.audio_duration or "",
             "status": self.status or "sent",
             "wa_message_id": self.wa_message_id or "",
+            "error_message": self.error_message or "",
             "reply_to_id": self.reply_to_id,
             "reply_preview": json.loads(self.reply_preview_json) if self.reply_preview_json else None,
             "forwarded_from": bool(self.forwarded_from),

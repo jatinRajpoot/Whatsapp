@@ -1,6 +1,12 @@
 import hashlib
 import hmac
+import logging
+import mimetypes
+import os
+import time
 import requests
+
+logger = logging.getLogger("whatsapp_cloud")
 
 
 class WhatsAppCloudClient:
@@ -18,6 +24,20 @@ class WhatsAppCloudClient:
             and bool(self.access_token)
             and not self.access_token.startswith("demo_")
         )
+
+    @staticmethod
+    def format_wa_phone(raw_phone: str) -> str:
+        """Normalize phone number into Meta Cloud API digits-only E.164 format."""
+        return "".join(ch for ch in (raw_phone or "") if ch.isdigit())
+
+    @staticmethod
+    def is_valid_e164_phone(raw_phone: str) -> bool:
+        """Require explicit country code (e.g. +91...) and valid E.164 digit length."""
+        cleaned = (raw_phone or "").strip()
+        digits = "".join(ch for ch in cleaned if ch.isdigit())
+        if len(digits) < 11 or len(digits) > 15:
+            return bool(cleaned.startswith("+") and 8 <= len(digits) <= 15)
+        return True
 
     @staticmethod
     def verify_webhook_signature(raw_body: bytes, signature_header: str, app_secret: str) -> bool:
@@ -130,6 +150,14 @@ class WhatsAppCloudClient:
                 "message": "Dispatched in local simulation mode (configure live Meta token in Settings for live Graph API delivery).",
             }
 
+        wa_to = self.format_wa_phone(to_phone)
+        if not self.is_valid_e164_phone(to_phone):
+            return {
+                "mode": "live",
+                "status": "failed",
+                "error": f"Invalid recipient number '{to_phone}'. Include country code (e.g. +919050583424).",
+            }
+
         url = f"https://graph.facebook.com/{self.api_version}/{self.phone_number_id}/messages"
         headers = {
             "Authorization": f"Bearer {self.access_token}",
@@ -138,13 +166,14 @@ class WhatsAppCloudClient:
         payload = {
             "messaging_product": "whatsapp",
             "recipient_type": "individual",
-            "to": to_phone.replace("+", "").replace(" ", "").replace("-", ""),
+            "to": wa_to,
             "type": "text",
             "text": {"preview_url": False, "body": body},
         }
         try:
             resp = requests.post(url, json=payload, headers=headers, timeout=10)
             data = resp.json()
+            logger.info("Meta send_text_message to=%s status=%s body=%s", wa_to, resp.status_code, data)
             if resp.ok:
                 wamid = (data.get("messages") or [{}])[0].get("id", "")
                 return {"mode": "live", "status": "sent", "wamid": wamid, "meta_response": data}
@@ -155,6 +184,7 @@ class WhatsAppCloudClient:
                 "error_code": data.get("error", {}).get("code"),
             }
         except requests.RequestException as exc:
+            logger.error("Meta send_text_message network error: %s", exc)
             return {"mode": "live", "status": "failed", "error": str(exc)}
 
     def send_template_message(
@@ -253,6 +283,138 @@ class WhatsAppCloudClient:
             }
         except requests.RequestException as exc:
             return {"mode": "live", "status": "failed", "error": str(exc)}
+
+    def upload_media(self, file_path: str, mime_type: str = "application/octet-stream") -> dict:
+        """Upload a local media file to Meta WhatsApp Cloud Media API and return its media_id."""
+        if not self.is_live_configured:
+            return {"ok": False, "error": "Live Meta Cloud API credentials not configured."}
+        url = f"https://graph.facebook.com/{self.api_version}/{self.phone_number_id}/media"
+        headers = {"Authorization": f"Bearer {self.access_token}"}
+        try:
+            with open(file_path, "rb") as fh:
+                resp = requests.post(
+                    url,
+                    headers=headers,
+                    data={"messaging_product": "whatsapp", "type": mime_type},
+                    files={"file": (file_path.split("\\")[-1].split("/")[-1], fh, mime_type)},
+                    timeout=20,
+                )
+            data = resp.json()
+            if resp.ok and data.get("id"):
+                return {"ok": True, "media_id": data["id"]}
+            return {
+                "ok": False,
+                "error": data.get("error", {}).get("message", "Meta media upload failed"),
+            }
+        except (OSError, requests.RequestException) as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def send_media_message(
+        self,
+        to_phone: str,
+        media_type: str,
+        media_id: str,
+        caption: str = "",
+        filename: str = "",
+    ) -> dict:
+        """Send an uploaded media_id (image, video, audio, document) via Meta WhatsApp Cloud API."""
+        if not self.is_live_configured:
+            return {"mode": "sandbox", "status": "sent", "wamid": ""}
+
+        url = f"https://graph.facebook.com/{self.api_version}/{self.phone_number_id}/messages"
+        headers = {
+            "Authorization": f"Bearer {self.access_token}",
+            "Content-Type": "application/json",
+        }
+        media_obj: dict = {"id": media_id}
+        if caption and media_type in ("image", "video", "document"):
+            media_obj["caption"] = caption
+        if filename and media_type == "document":
+            media_obj["filename"] = filename
+
+        payload = {
+            "messaging_product": "whatsapp",
+            "recipient_type": "individual",
+            "to": to_phone.replace("+", "").replace(" ", "").replace("-", ""),
+            "type": media_type,
+            media_type: media_obj,
+        }
+        try:
+            resp = requests.post(url, json=payload, headers=headers, timeout=12)
+            data = resp.json()
+            if resp.ok:
+                wamid = (data.get("messages") or [{}])[0].get("id", "")
+                return {"mode": "live", "status": "sent", "wamid": wamid, "meta_response": data}
+            return {
+                "mode": "live",
+                "status": "failed",
+                "error": data.get("error", {}).get("message", "Meta media send failed"),
+                "error_code": data.get("error", {}).get("code"),
+            }
+        except requests.RequestException as exc:
+            return {"mode": "live", "status": "failed", "error": str(exc)}
+
+    @staticmethod
+    def subscribe_waba_to_app(waba_id: str, access_token: str, api_version: str = "v20.0") -> dict:
+        """Subscribe a WhatsApp Business Account to the Meta App so webhooks deliver incoming messages."""
+        if not waba_id or not access_token or access_token.startswith("demo_"):
+            return {"ok": False, "message": "Live WABA ID and Access Token are required."}
+        try:
+            resp = requests.post(
+                f"https://graph.facebook.com/{api_version}/{waba_id}/subscribed_apps",
+                headers={"Authorization": f"Bearer {access_token}"},
+                timeout=10,
+            )
+            data = resp.json()
+            logger.info("Meta subscribe_waba_to_app waba=%s status=%s body=%s", waba_id, resp.status_code, data)
+            if resp.ok and data.get("success"):
+                return {"ok": True, "message": f"WABA {waba_id} subscribed to Meta App webhooks."}
+            return {
+                "ok": False,
+                "message": data.get("error", {}).get("message", "Failed to subscribe WABA to Meta App."),
+            }
+        except requests.RequestException as exc:
+            logger.error("Meta subscribe_waba_to_app error: %s", exc)
+            return {"ok": False, "message": str(exc)}
+
+    def download_media(self, media_id: str, upload_dir: str, fallback_name: str = "") -> dict:
+        """Download inbound WhatsApp media from Meta Graph API to local uploads directory."""
+        if not self.is_live_configured or not media_id:
+            return {"ok": False}
+        headers = {"Authorization": f"Bearer {self.access_token}"}
+        try:
+            meta_resp = requests.get(
+                f"https://graph.facebook.com/{self.api_version}/{media_id}",
+                headers=headers,
+                timeout=10,
+            )
+            if not meta_resp.ok:
+                return {"ok": False}
+            meta_info = meta_resp.json()
+            media_url = meta_info.get("url")
+            mime_type = meta_info.get("mime_type", "")
+            if not media_url:
+                return {"ok": False}
+
+            bin_resp = requests.get(media_url, headers=headers, timeout=15)
+            if not bin_resp.ok:
+                return {"ok": False}
+
+            ext = mimetypes.guess_extension(mime_type.split(";")[0].strip()) or ""
+            base_name = fallback_name or f"wa_{media_id}{ext}"
+            if not os.path.splitext(base_name)[1] and ext:
+                base_name += ext
+            stored_name = f"{int(time.time() * 1000)}_{os.path.basename(base_name)}"
+            os.makedirs(upload_dir, exist_ok=True)
+            save_path = os.path.join(upload_dir, stored_name)
+            with open(save_path, "wb") as fh:
+                fh.write(bin_resp.content)
+            size_bytes = len(bin_resp.content)
+            size_label = f"{round(size_bytes / 1024, 1)} KB" if size_bytes < 1024 * 1024 else f"{round(size_bytes / (1024 * 1024), 2)} MB"
+            return {"ok": True, "stored_name": stored_name, "name": base_name, "size": size_label}
+        except (OSError, requests.RequestException) as exc:
+            logger.warning("Failed downloading inbound Meta media %s: %s", media_id, exc)
+            return {"ok": False}
 
     @staticmethod
     def fetch_waba_templates(waba_id: str, access_token: str, api_version: str = "v20.0") -> dict:

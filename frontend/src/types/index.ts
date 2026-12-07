@@ -53,6 +53,9 @@ export interface Conversation {
   last_message_status: "sent" | "delivered" | "read" | "failed";
   last_message_sender: "agent" | "contact" | "system" | "automation";
   last_message_at: string;
+  last_inbound_at?: string | null;
+  customer_service_window_open?: boolean;
+  window_expires_at?: string | null;
 }
 
 export interface InteractiveData {
@@ -77,6 +80,8 @@ export interface Message {
   media_size: string;
   audio_duration: string;
   status: "sent" | "delivered" | "read" | "failed";
+  wa_message_id?: string;
+  error_message?: string;
   reply_to_id: number | null;
   reply_preview: { sender: string; content: string } | null;
   forwarded_from: boolean;

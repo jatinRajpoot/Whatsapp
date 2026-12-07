@@ -1,25 +1,60 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { io, Socket } from "socket.io-client";
-import { AnalyticsModule } from "@/components/AnalyticsModule";
-import { AutomationSuite } from "@/components/AutomationSuite";
-import { BroadcastsModule } from "@/components/BroadcastsModule";
-import { CampaignsModule } from "@/components/CampaignsModule";
 import { ChatWorkspace } from "@/components/ChatWorkspace";
-import { ContactsModule } from "@/components/ContactsModule";
-import {
-  ChannelsModule,
-  ScheduledMessagesModule,
-  StatusModule,
-} from "@/components/ExtrasModules";
-import { SettingsModule } from "@/components/SettingsModule";
 import { SidebarNav } from "@/components/SidebarNav";
-import { TemplatesModule } from "@/components/TemplatesModule";
 import { ToastContainer, ToastItem, WhatsAppBrandLogo } from "@/components/WhatsAppIcons";
 import { API_BASE, apiRequest, clearAuthToken, getAuthToken } from "@/lib/api";
+
+const ModuleFallback = () => (
+  <div className="flex-1 flex items-center justify-center bg-[#F0F2F5] text-sm text-[#54656F]">
+    Loading module...
+  </div>
+);
+
+const AnalyticsModule = dynamic(
+  () => import("@/components/AnalyticsModule").then((m) => m.AnalyticsModule),
+  { loading: ModuleFallback, ssr: false }
+);
+const AutomationSuite = dynamic(
+  () => import("@/components/AutomationSuite").then((m) => m.AutomationSuite),
+  { loading: ModuleFallback, ssr: false }
+);
+const BroadcastsModule = dynamic(
+  () => import("@/components/BroadcastsModule").then((m) => m.BroadcastsModule),
+  { loading: ModuleFallback, ssr: false }
+);
+const CampaignsModule = dynamic(
+  () => import("@/components/CampaignsModule").then((m) => m.CampaignsModule),
+  { loading: ModuleFallback, ssr: false }
+);
+const ContactsModule = dynamic(
+  () => import("@/components/ContactsModule").then((m) => m.ContactsModule),
+  { loading: ModuleFallback, ssr: false }
+);
+const ChannelsModule = dynamic(
+  () => import("@/components/ExtrasModules").then((m) => m.ChannelsModule),
+  { loading: ModuleFallback, ssr: false }
+);
+const ScheduledMessagesModule = dynamic(
+  () => import("@/components/ExtrasModules").then((m) => m.ScheduledMessagesModule),
+  { loading: ModuleFallback, ssr: false }
+);
+const StatusModule = dynamic(
+  () => import("@/components/ExtrasModules").then((m) => m.StatusModule),
+  { loading: ModuleFallback, ssr: false }
+);
+const SettingsModule = dynamic(
+  () => import("@/components/SettingsModule").then((m) => m.SettingsModule),
+  { loading: ModuleFallback, ssr: false }
+);
+const TemplatesModule = dynamic(
+  () => import("@/components/TemplatesModule").then((m) => m.TemplatesModule),
+  { loading: ModuleFallback, ssr: false }
+);
 import {
   Contact,
   Conversation,
@@ -109,7 +144,6 @@ export default function DashboardPage() {
       ]);
       clearInterval(progressTimer);
       setLoadProgress(100);
-      await new Promise((resolve) => setTimeout(resolve, 420));
       notify(
         "success",
         `Welcome back, ${authRes.user.name}. Your conversations and automation workflows are ready.`
@@ -244,40 +278,8 @@ export default function DashboardPage() {
     );
   }
 
-  const isLive = user?.whatsapp_mode === "live";
-
   return (
     <div className="h-screen w-screen flex flex-col bg-[#F0F2F5] overflow-hidden">
-      {/* Clear distinction between Demo Sandbox Data vs Live Connected Meta WhatsApp */}
-      <div
-        className={`h-7 px-4 flex items-center justify-between text-[11px] font-medium shrink-0 border-b ${
-          isLive
-            ? "bg-[#E7FCE3] text-[#075E54] border-[#25D366]/30"
-            : "bg-[#FFF8C5] text-[#5C4800] border-amber-200"
-        }`}
-      >
-        <div className="flex items-center gap-2 truncate">
-          <span
-            className={`w-2 h-2 rounded-full ${isLive ? "bg-[#25D366]" : "bg-amber-500"}`}
-          />
-          <span className="truncate">
-            {isLive
-              ? `Live Meta Cloud API Connected (${user?.connected_phone || settings?.phone_number_display})`
-              : "Demo Sandbox Mode — Showing sample customer conversations and analytics"}
-          </span>
-        </div>
-        <div className="flex items-center gap-3 shrink-0">
-          {!isLive && (
-            <Link href="/connect" className="underline font-semibold hover:text-[#111B21]">
-              Connect Live Meta Number
-            </Link>
-          )}
-          <Link href="/" className="hover:underline hidden sm:inline">
-            Public Site
-          </Link>
-        </div>
-      </div>
-
       <div className="flex-1 flex min-h-0 overflow-hidden">
         <SidebarNav
           activeSection={activeSection}
