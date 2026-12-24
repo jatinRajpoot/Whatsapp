@@ -23,6 +23,8 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 
 from automation_engine import execute_automations_for_message
+from clinic_routes import init_clinic_blueprint
+from clinic_seed import seed_clinic_data
 from models import (
     ActivityLog,
     Automation,
@@ -33,6 +35,7 @@ from models import (
     Contact,
     Conversation,
     DailyMetric,
+    FollowUpMessageLog,
     IntegrationSettings,
     Message,
     ScheduledMessage,
@@ -92,6 +95,7 @@ CORS(app, resources={r"/api/*": {"origins": "*"}}, supports_credentials=True)
 db.init_app(app)
 socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading")
 token_serializer = URLSafeTimedSerializer(app.config["SECRET_KEY"])
+app.register_blueprint(init_clinic_blueprint(socketio))
 
 
 def _create_session_token(user_id: int) -> str:
@@ -142,6 +146,7 @@ def enforce_api_auth():
         "/api/auth/logout",
         "/api/auth/me",
         "/api/webhook/whatsapp",
+        "/api/public/feedback/",
         "/api/uploads/",
         "/api/sample-files/",
     )
@@ -184,6 +189,7 @@ with app.app_context():
                 db.session.rollback()
 
     seed_database()
+    seed_clinic_data()
     # Sync .env WhatsApp Cloud credentials into IntegrationSettings
     _s = IntegrationSettings.query.first()
     if _s:
@@ -2118,6 +2124,11 @@ def receive_whatsapp_webhook():
                             description=f"WAMID {wamid[:24]}...: {err_text}",
                             status="error",
                         ))
+                    flog = FollowUpMessageLog.query.filter_by(wa_message_id=wamid).first()
+                    if flog:
+                        flog.status = new_status
+                        if err_text:
+                            flog.error_message = err_text
                     conv = Conversation.query.get(msg.conversation_id)
                     if conv and conv.last_message_sender == "agent":
                         conv.last_message_status = new_status

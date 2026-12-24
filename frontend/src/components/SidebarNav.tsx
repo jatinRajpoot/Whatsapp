@@ -5,50 +5,80 @@ import {
   Archive,
   BarChart3,
   Calendar,
+  CalendarClock,
+  CheckSquare,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleDot,
+  ClipboardList,
+  CreditCard,
+  FileSpreadsheet,
   FileText,
+  History,
+  LayoutDashboard,
   LogOut,
   Megaphone,
+  Menu,
   MessageSquare,
+  MessageSquareHeart,
   Radio,
+  Send,
   Settings,
+  Stethoscope,
   Users,
   UsersRound,
   Workflow,
+  X,
 } from "lucide-react";
 import { NavSection } from "@/types";
-import { Avatar, WhatsAppBrandLogo } from "./WhatsAppIcons";
+import { Avatar } from "./WhatsAppIcons";
 
 interface SidebarNavProps {
   activeSection: NavSection;
   onSelect: (section: NavSection) => void;
   unreadTotal: number;
   businessName: string;
+  userRole?: string;
   connectionStatus: string;
   whatsappMode?: "none" | "demo" | "live";
   onLogout?: () => void;
 }
 
-const NAV_ITEMS: {
+interface NavEntry {
   id: NavSection;
   label: string;
+  shortLabel?: string;
   icon: React.ComponentType<{ className?: string }>;
-}[] = [
-  { id: "chats", label: "Chats", icon: MessageSquare },
-  { id: "status", label: "Status", icon: CircleDot },
-  { id: "channels", label: "Channels", icon: Radio },
-  { id: "communities", label: "Communities", icon: UsersRound },
-  { id: "archived", label: "Archived", icon: Archive },
-  { id: "contacts", label: "Contacts", icon: Users },
-  { id: "broadcasts", label: "Broadcast Lists", icon: Megaphone },
-  { id: "automation", label: "Automation", icon: Workflow },
-  { id: "scheduled", label: "Scheduled", icon: Calendar },
+}
+
+const PRIMARY_CLINIC_ITEMS: NavEntry[] = [
+  { id: "clinic_dashboard", label: "Dashboard", shortLabel: "Home", icon: LayoutDashboard },
+  { id: "enquiries", label: "Patient Enquiries", shortLabel: "Enquiries", icon: ClipboardList },
+  { id: "patients", label: "Patient Management", shortLabel: "Patients", icon: Users },
+  { id: "appointments", label: "Appointment & Slots", shortLabel: "Slots", icon: CalendarClock },
+  { id: "teachers", label: "Teachers / Therapists", shortLabel: "Teachers", icon: Stethoscope },
+  { id: "payments", label: "Payment Management", shortLabel: "Payments", icon: CreditCard },
+  { id: "payment_slips", label: "Payment Slips", shortLabel: "Slips", icon: FileSpreadsheet },
+  { id: "checklist", label: "Reception Checklist", shortLabel: "Checklist", icon: CheckSquare },
+  { id: "followups", label: "Follow-up Automation", shortLabel: "Follow-ups", icon: Send },
+  { id: "feedback", label: "Feedback Management", shortLabel: "Feedback", icon: MessageSquareHeart },
+  { id: "wa_history", label: "WhatsApp History", shortLabel: "History", icon: History },
+  { id: "settings", label: "Settings", shortLabel: "Settings", icon: Settings },
+];
+
+const WHATSAPP_SUITE_ITEMS: NavEntry[] = [
+  { id: "chats", label: "WhatsApp Inbox", icon: MessageSquare },
+  { id: "contacts", label: "CRM Contacts", icon: UsersRound },
+  { id: "templates", label: "Approved Templates", icon: FileText },
   { id: "campaigns", label: "Campaigns", icon: Megaphone },
-  { id: "templates", label: "Templates", icon: FileText },
-  { id: "analytics", label: "Analytics", icon: BarChart3 },
-  { id: "settings", label: "Settings", icon: Settings },
+  { id: "broadcasts", label: "Broadcast Lists", icon: Megaphone },
+  { id: "automation", label: "Workflow Builder", icon: Workflow },
+  { id: "scheduled", label: "Scheduled Messages", icon: Calendar },
+  { id: "analytics", label: "WA Analytics", icon: BarChart3 },
+  { id: "status", label: "Status Updates", icon: CircleDot },
+  { id: "channels", label: "Channels", icon: Radio },
+  { id: "archived", label: "Archived Chats", icon: Archive },
 ];
 
 export function SidebarNav({
@@ -56,38 +86,83 @@ export function SidebarNav({
   onSelect,
   unreadTotal,
   businessName,
+  userRole = "Admin",
   connectionStatus,
   whatsappMode = "demo",
   onLogout,
 }: SidebarNavProps) {
-  const [expanded, setExpanded] = useState(false);
-  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [expanded, setExpanded] = useState(true);
+  const [waGroupOpen, setWaGroupOpen] = useState(
+    WHATSAPP_SUITE_ITEMS.some((i) => i.id === activeSection)
+  );
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const renderNavButton = (item: NavEntry, isCompact: boolean, closeMobile = false) => {
+    const Icon = item.icon;
+    const isActive = activeSection === item.id;
+    return (
+      <button
+        key={item.id}
+        type="button"
+        onClick={() => {
+          onSelect(item.id);
+          if (closeMobile) setMobileMenuOpen(false);
+        }}
+        aria-label={item.label}
+        aria-current={isActive ? "page" : undefined}
+        title={isCompact ? item.label : undefined}
+        className={`relative w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-all ${
+          isActive
+            ? "bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-sm"
+            : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+        } ${isCompact ? "justify-center px-2" : ""}`}
+      >
+        <Icon className="w-[18px] h-[18px] shrink-0" />
+        {!isCompact && <span className="truncate">{item.label}</span>}
+        {item.id === "chats" && unreadTotal > 0 && (
+          <span
+            className={`${
+              !isCompact
+                ? "ml-auto px-1.5 py-0.5 text-[10px]"
+                : "absolute top-1 right-1 px-1 min-w-[16px] h-[16px] text-[9px] flex items-center justify-center"
+            } rounded-full ${
+              isActive ? "bg-white text-indigo-700" : "bg-blue-600 text-white"
+            } font-semibold leading-none`}
+          >
+            {unreadTotal}
+          </span>
+        )}
+      </button>
+    );
+  };
 
   return (
     <>
-      {/* Desktop / Tablet Left Navigation Rail */}
+      {/* Desktop / Tablet Sidebar */}
       <aside
-        className={`hidden md:flex flex-col justify-between bg-[#F0F2F5] border-r border-[#E9EDEF] shrink-0 transition-all duration-200 select-none ${
-          expanded ? "w-56" : "w-[68px]"
+        className={`hidden md:flex flex-col justify-between bg-white border-r border-slate-200 shrink-0 transition-all duration-200 select-none ${
+          expanded ? "w-[244px]" : "w-[68px]"
         }`}
       >
-        <div className="flex flex-col">
-          {/* Brand Identity Header */}
-          <div className="h-[60px] px-3.5 flex items-center justify-between border-b border-[#E9EDEF] bg-[#F0F2F5]">
+        <div className="flex flex-col min-h-0 flex-1">
+          {/* Header */}
+          <div className="h-[60px] px-3.5 flex items-center justify-between border-b border-slate-200 shrink-0">
             <button
               type="button"
-              onClick={() => onSelect("chats")}
+              onClick={() => onSelect("clinic_dashboard")}
               className="flex items-center gap-2.5 min-w-0 text-left"
-              title="WhatsApp Business Automation Platform"
+              title="CareBridge Clinic & WhatsApp Automation"
             >
-              <WhatsAppBrandLogo size={30} />
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+                <Stethoscope className="w-5 h-5" />
+              </div>
               {expanded && (
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold text-[#111B21] truncate leading-tight">
-                    WA Automation
+                  <div className="text-sm font-bold text-slate-900 truncate leading-tight">
+                    CareBridge
                   </div>
-                  <div className="text-[11px] text-[#667781] truncate">
-                    Business Suite
+                  <div className="text-[11px] text-slate-500 truncate">
+                    Clinic & WA Suite
                   </div>
                 </div>
               )}
@@ -95,9 +170,8 @@ export function SidebarNav({
             <button
               type="button"
               onClick={() => setExpanded((prev) => !prev)}
-              className="p-1 rounded-md text-[#54656F] hover:bg-[#E9EDEF] hover:text-[#111B21] transition-colors"
+              className="p-1.5 rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors"
               aria-label={expanded ? "Collapse navigation" : "Expand navigation"}
-              aria-expanded={expanded}
               title={expanded ? "Collapse navigation" : "Expand navigation"}
             >
               {expanded ? (
@@ -108,74 +182,79 @@ export function SidebarNav({
             </button>
           </div>
 
-          {/* Primary Navigation Items */}
-          <nav className="py-2 px-2 flex flex-col gap-0.5 overflow-y-auto max-h-[calc(100vh-140px)]">
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const isActive = activeSection === item.id;
-              return (
+          {/* Scrollable Nav */}
+          <nav className="flex-1 overflow-y-auto py-3 px-2.5 space-y-1">
+            {expanded && (
+              <div className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Clinic Operations
+              </div>
+            )}
+            {PRIMARY_CLINIC_ITEMS.map((item) => renderNavButton(item, !expanded))}
+
+            <div className="pt-3 mt-3 border-t border-slate-100">
+              {expanded ? (
                 <button
-                  key={item.id}
                   type="button"
-                  onClick={() => onSelect(item.id)}
-                  aria-label={item.label}
-                  aria-current={isActive ? "page" : undefined}
-                  title={!expanded ? item.label : undefined}
-                  className={`relative flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                    isActive
-                      ? "bg-[#075E54] text-white shadow-sm"
-                      : "text-[#54656F] hover:bg-[#E9EDEF] hover:text-[#111B21]"
-                  } ${!expanded ? "justify-center" : ""}`}
+                  onClick={() => setWaGroupOpen((p) => !p)}
+                  className="w-full flex items-center justify-between px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400 hover:text-slate-700"
                 >
-                  <Icon className="w-5 h-5 shrink-0" />
-                  {expanded && <span className="truncate">{item.label}</span>}
-                  {item.id === "chats" && unreadTotal > 0 && (
-                    <span
-                      className={`${
-                        expanded
-                          ? "ml-auto px-1.5 py-0.5 text-[11px]"
-                          : "absolute top-1.5 right-1.5 px-1 min-w-[17px] h-[17px] text-[10px] flex items-center justify-center"
-                      } rounded-full bg-[#075E54] text-white font-semibold leading-none`}
-                    >
-                      {unreadTotal}
-                    </span>
+                  <span className="flex items-center gap-1.5">
+                    <span>WhatsApp Suite</span>
+                    {unreadTotal > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-blue-100 text-blue-700 text-[9px] font-bold">
+                        {unreadTotal}
+                      </span>
+                    )}
+                  </span>
+                  {waGroupOpen ? (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5" />
                   )}
                 </button>
-              );
-            })}
+              ) : (
+                <div className="h-1" />
+              )}
+
+              {(waGroupOpen || !expanded) && (
+                <div className="mt-1 space-y-0.5">
+                  {(expanded ? WHATSAPP_SUITE_ITEMS : WHATSAPP_SUITE_ITEMS.slice(0, 3)).map(
+                    (item) => renderNavButton(item, !expanded)
+                  )}
+                </div>
+              )}
+            </div>
           </nav>
         </div>
 
-        {/* Bottom User Profile, Mode & Logout */}
-        <div className="p-2 border-t border-[#E9EDEF] bg-[#F0F2F5] space-y-1">
+        {/* Bottom Profile & Logout */}
+        <div className="p-2.5 border-t border-slate-200 bg-slate-50/70 space-y-1 shrink-0">
           <button
             type="button"
             onClick={() => onSelect("settings")}
-            title={`${businessName} (${whatsappMode === "live" ? "Live Meta API" : "Demo Sandbox"})`}
-            className={`w-full flex items-center gap-2.5 p-1.5 rounded-lg hover:bg-[#E9EDEF] transition-colors ${
+            title={`${businessName} (${userRole})`}
+            className={`w-full flex items-center gap-2.5 p-1.5 rounded-lg hover:bg-slate-200/60 transition-colors ${
               !expanded ? "justify-center" : ""
             }`}
           >
             <Avatar
-              name={businessName || "Apex Commerce"}
-              color="#075E54"
+              name={businessName || "CareBridge"}
+              color="#4F46E5"
               size="sm"
               isOnline={whatsappMode === "live" && connectionStatus === "Connected"}
             />
             {expanded && (
-              <div className="min-w-0 text-left">
-                <div className="text-xs font-semibold text-[#111B21] truncate">
-                  {businessName || "Apex Commerce"}
+              <div className="min-w-0 text-left flex-1">
+                <div className="text-xs font-semibold text-slate-900 truncate">
+                  {businessName || "CareBridge Clinic"}
                 </div>
-                <div className="text-[11px] text-[#667781] flex items-center gap-1.5">
+                <div className="text-[10px] text-slate-500 flex items-center gap-1.5">
                   <span
                     className={`w-1.5 h-1.5 rounded-full ${
-                      whatsappMode === "live" ? "bg-[#25D366]" : "bg-amber-500"
+                      whatsappMode === "live" ? "bg-emerald-500" : "bg-amber-500"
                     }`}
                   />
-                  <span className="truncate">
-                    {whatsappMode === "live" ? "Live Connected" : "Demo Sandbox"}
-                  </span>
+                  <span className="truncate">{userRole}</span>
                 </div>
               </div>
             )}
@@ -185,8 +264,8 @@ export function SidebarNav({
               type="button"
               onClick={onLogout}
               title="Logout"
-              className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-xs font-medium text-[#54656F] hover:bg-red-50 hover:text-red-600 transition-colors ${
-                !expanded ? "justify-center" : ""
+              className={`w-full flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-red-50 hover:text-red-600 transition-colors ${
+                !expanded ? "justify-center px-2" : ""
               }`}
             >
               <LogOut className="w-4 h-4 shrink-0" />
@@ -196,62 +275,86 @@ export function SidebarNav({
         </div>
       </aside>
 
-      {/* Mobile Bottom Navigation Bar */}
-      {mobileMoreOpen && (
+      {/* Mobile Full Drawer */}
+      {mobileMenuOpen && (
         <div
-          className="md:hidden fixed inset-0 z-40 bg-black/30"
-          onClick={() => setMobileMoreOpen(false)}
+          className="md:hidden fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[1px]"
+          onClick={() => setMobileMenuOpen(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="absolute bottom-[60px] right-2 w-52 bg-white rounded-xl shadow-xl border border-[#E9EDEF] py-1.5"
+            className="absolute top-0 bottom-0 left-0 w-72 max-w-[85vw] bg-white shadow-2xl flex flex-col"
           >
-            {NAV_ITEMS.slice(3).map((item) => {
-              const Icon = item.icon;
-              const isActive = activeSection === item.id;
-              return (
+            <div className="h-[58px] px-4 flex items-center justify-between border-b border-slate-200">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center">
+                  <Stethoscope className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-sm font-bold text-slate-900">CareBridge</div>
+                  <div className="text-[10px] text-slate-500">{userRole}</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-3 space-y-1">
+              <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Clinic Operations
+              </div>
+              {PRIMARY_CLINIC_ITEMS.map((item) => renderNavButton(item, false, true))}
+              <div className="px-2 pt-4 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                WhatsApp Suite
+              </div>
+              {WHATSAPP_SUITE_ITEMS.map((item) => renderNavButton(item, false, true))}
+            </div>
+            {onLogout && (
+              <div className="p-3 border-t border-slate-200">
                 <button
-                  key={item.id}
                   type="button"
                   onClick={() => {
-                    onSelect(item.id);
-                    setMobileMoreOpen(false);
+                    setMobileMenuOpen(false);
+                    onLogout();
                   }}
-                  className={`w-full px-4 py-2.5 text-left text-sm flex items-center gap-3 ${
-                    isActive
-                      ? "bg-[#E7FCE3] text-[#075E54] font-semibold"
-                      : "text-[#111B21] hover:bg-[#F0F2F5]"
-                  }`}
+                  className="w-full flex items-center justify-center gap-2 py-2 rounded-lg border border-red-200 text-red-600 text-xs font-semibold hover:bg-red-50"
                 >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span>{item.label}</span>
+                  <LogOut className="w-4 h-4" />
+                  <span>Logout</span>
                 </button>
-              );
-            })}
+              </div>
+            )}
           </div>
         </div>
       )}
 
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-[56px] bg-white border-t border-[#E9EDEF] flex items-center justify-around px-1">
-        {NAV_ITEMS.slice(0, 4).map((item) => {
+      {/* Mobile Bottom Navigation */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-[58px] bg-white border-t border-slate-200 flex items-center justify-around px-1">
+        {[
+          PRIMARY_CLINIC_ITEMS[0], // Dashboard
+          PRIMARY_CLINIC_ITEMS[1], // Enquiries
+          PRIMARY_CLINIC_ITEMS[3], // Slots
+          WHATSAPP_SUITE_ITEMS[0], // Chats
+        ].map((item) => {
           const Icon = item.icon;
           const isActive = activeSection === item.id;
           return (
             <button
               key={item.id}
               type="button"
-              onClick={() => {
-                onSelect(item.id);
-                setMobileMoreOpen(false);
-              }}
-              className={`relative flex flex-col items-center gap-0.5 px-2 py-1 rounded-md text-[10px] font-medium ${
-                isActive ? "text-[#075E54]" : "text-[#667781]"
+              onClick={() => onSelect(item.id)}
+              className={`relative flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-md text-[10px] font-medium ${
+                isActive ? "text-indigo-600" : "text-slate-500"
               }`}
             >
               <Icon className="w-5 h-5" />
-              <span>{item.label.split(" ")[0]}</span>
+              <span>{item.shortLabel || "Inbox"}</span>
               {item.id === "chats" && unreadTotal > 0 && (
-                <span className="absolute top-0.5 right-1 px-1 min-w-[15px] h-[15px] rounded-full bg-[#075E54] text-white text-[9px] flex items-center justify-center font-semibold">
+                <span className="absolute top-0.5 right-1 px-1 min-w-[15px] h-[15px] rounded-full bg-blue-600 text-white text-[9px] flex items-center justify-center font-semibold">
                   {unreadTotal}
                 </span>
               )}
@@ -260,17 +363,12 @@ export function SidebarNav({
         })}
         <button
           type="button"
-          onClick={() => setMobileMoreOpen((p) => !p)}
-          aria-label="More navigation sections"
-          aria-expanded={mobileMoreOpen}
-          className={`flex flex-col items-center gap-0.5 px-2 py-1 rounded-md text-[10px] font-medium ${
-            !["chats", "status", "channels", "communities"].includes(activeSection)
-              ? "text-[#075E54]"
-              : "text-[#54656F]"
-          }`}
+          onClick={() => setMobileMenuOpen(true)}
+          aria-label="Open menu"
+          className="flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-md text-[10px] font-medium text-slate-500"
         >
-          <Settings className="w-5 h-5" />
-          <span>More</span>
+          <Menu className="w-5 h-5" />
+          <span>Menu</span>
         </button>
       </nav>
     </>

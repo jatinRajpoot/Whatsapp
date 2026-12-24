@@ -1,4 +1,15 @@
 export type NavSection =
+  | "clinic_dashboard"
+  | "enquiries"
+  | "patients"
+  | "appointments"
+  | "teachers"
+  | "payments"
+  | "payment_slips"
+  | "checklist"
+  | "followups"
+  | "feedback"
+  | "wa_history"
   | "chats"
   | "status"
   | "channels"
@@ -283,8 +294,335 @@ export interface TeamMember {
   id: number;
   name: string;
   email: string;
-  role: "Admin" | "Manager" | "Agent" | "Viewer";
+  role: "Admin" | "Receptionist" | "Teacher/Therapist" | "Manager" | "Agent" | "Viewer";
   status: "Active" | "Invited";
   avatar_color: string;
   last_active: string;
+}
+
+// =====================================================================
+// Clinic Management Types
+// =====================================================================
+
+export interface ClinicSettings {
+  id?: number;
+  clinic_name: string;
+  clinic_address: string;
+  clinic_phone: string;
+  clinic_email: string;
+  clinic_reg_number: string;
+  currency: string;
+  receipt_prefix: string;
+  patient_id_prefix: string;
+  auto_create_patient_account: boolean;
+  send_welcome_whatsapp: boolean;
+  send_appointment_confirmation: boolean;
+  send_payment_receipt_whatsapp: boolean;
+  reminder_hours_before: number;
+  followup_delay_hours: number;
+  feedback_delay_hours: number;
+  welcome_template_name: string;
+  appointment_template_name: string;
+  reminder_template_name: string;
+  followup_template_name: string;
+  feedback_template_name: string;
+  payment_template_name: string;
+  public_app_url: string;
+  updated_at?: string;
+}
+
+export interface TherapyService {
+  id: number;
+  name: string;
+  code: string;
+  duration_minutes: number;
+  fee_amount: number;
+  description: string;
+  is_active: boolean;
+}
+
+export interface Patient {
+  id: number;
+  patient_code: string;
+  name: string;
+  guardian_name: string;
+  phone: string;
+  email: string;
+  age: string;
+  gender: string;
+  date_of_birth: string;
+  address: string;
+  medical_notes: string;
+  primary_service: string;
+  status: "Active" | "Inactive";
+  creation_source: "automatic" | "manual" | "enquiry";
+  contact_id: number | null;
+  enquiry_id: number | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EnquiryFollowUp {
+  id: number;
+  enquiry_id: number;
+  note: string;
+  outcome: string;
+  next_follow_up_date: string;
+  status_after: string;
+  created_by: string;
+  created_at: string;
+}
+
+export type EnquiryStatus =
+  | "New"
+  | "Contacted"
+  | "Interested"
+  | "Follow-up Required"
+  | "Converted"
+  | "Not Interested";
+
+export interface PatientEnquiry {
+  id: number;
+  enquiry_code: string;
+  patient_name: string;
+  guardian_name: string;
+  phone: string;
+  email: string;
+  age: string;
+  gender: string;
+  enquiry_date: string;
+  required_service: string;
+  preferred_time_slot: string;
+  enquiry_source: string;
+  notes: string;
+  status: EnquiryStatus;
+  follow_up_date: string;
+  assigned_to: string;
+  converted_patient_id: number | null;
+  converted_patient_code: string | null;
+  follow_up_count: number;
+  follow_ups?: EnquiryFollowUp[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Teacher {
+  id: number;
+  employee_id: string;
+  name: string;
+  phone: string;
+  email: string;
+  specialization: string;
+  qualifications: string;
+  available_days: string[];
+  available_start: string;
+  available_end: string;
+  assigned_services: string[];
+  status: "Active" | "Inactive";
+  is_active: boolean;
+  avatar_color: string;
+  notes: string;
+  available?: boolean;
+  availability_reason?: string;
+}
+
+export interface AssignedTeacherSummary {
+  id: number;
+  employee_id: string;
+  name: string;
+  specialization: string;
+  phone: string;
+  avatar_color: string;
+  role_label: string;
+  status: string;
+}
+
+export interface TeacherAssignmentHistoryItem {
+  id: number;
+  appointment_id: number;
+  teacher_id: number | null;
+  action: "assigned" | "removed" | "replaced";
+  teacher_name: string;
+  previous_teacher_name: string;
+  performed_by: string;
+  notes: string;
+  created_at: string;
+}
+
+export interface Appointment {
+  id: number;
+  appointment_code: string;
+  patient_id: number;
+  patient_code: string;
+  patient_name: string;
+  guardian_name: string;
+  patient_phone: string;
+  service_id: number | null;
+  service_name: string;
+  appointment_date: string;
+  start_time: string;
+  end_time: string;
+  duration_minutes: number;
+  status: "Scheduled" | "Confirmed" | "Completed" | "Cancelled" | "Rescheduled" | "No-Show";
+  attendance_status: "Pending" | "Present" | "Absent";
+  is_first_session: boolean;
+  fee_amount: number;
+  notes: string;
+  teachers: AssignedTeacherSummary[];
+  teacher_ids: number[];
+  teacher_names: string;
+  assignment_history?: TeacherAssignmentHistoryItem[];
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Payment {
+  id: number;
+  payment_code: string;
+  patient_id: number;
+  patient_code: string;
+  patient_name: string;
+  guardian_name: string;
+  phone: string;
+  appointment_id: number | null;
+  appointment_code: string | null;
+  service_details: string;
+  amount: number;
+  payment_date: string;
+  payment_mode: string;
+  transaction_id: string;
+  status: "Paid" | "Pending" | "Partial" | "Refunded" | "Failed";
+  notes: string;
+  recorded_by: string;
+  has_slip: boolean;
+  receipt_number: string | null;
+  slip_id: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PaymentSlip {
+  id: number;
+  receipt_number: string;
+  payment_id: number;
+  patient_id: number;
+  patient_code: string;
+  patient_name: string;
+  guardian_name: string;
+  phone: string;
+  payment_date: string;
+  amount: number;
+  payment_mode: string;
+  service_details: string;
+  transaction_id: string;
+  payment_status: string;
+  generation_mode: "automatic" | "manual";
+  issued_by: string;
+  issued_at: string;
+}
+
+export interface DailyChecklistRow {
+  item_id: number;
+  title: string;
+  description: string;
+  category: string;
+  sort_order: number;
+  is_completed: boolean;
+  completed_by: string;
+  completed_at: string | null;
+  notes: string;
+}
+
+export interface ChecklistItemConfig {
+  id: number;
+  title: string;
+  description: string;
+  category: string;
+  sort_order: number;
+  is_active: boolean;
+}
+
+export interface ChecklistHistoryDay {
+  date: string;
+  completed: number;
+  pending: number;
+  total: number;
+  percentage: number;
+}
+
+export interface FollowUpRule {
+  id: number;
+  name: string;
+  trigger_event: string;
+  delay_hours: number;
+  template_name: string;
+  message_body: string;
+  use_template: boolean;
+  is_active: boolean;
+}
+
+export interface FollowUpMessageLog {
+  id: number;
+  rule_id: number | null;
+  patient_id: number | null;
+  patient_code: string | null;
+  appointment_id: number | null;
+  conversation_id: number | null;
+  recipient_name: string;
+  phone: string;
+  message_type: string;
+  template_name: string;
+  content: string;
+  delivery_mode: "live_template" | "live_text" | "sandbox";
+  status: string;
+  wa_message_id: string;
+  error_message: string;
+  retry_count: number;
+  scheduled_for: string | null;
+  sent_at: string | null;
+  created_at: string;
+}
+
+export interface FeedbackRequestItem {
+  id: number;
+  token: string;
+  feedback_url: string;
+  patient_id: number;
+  patient_name: string;
+  guardian_name: string;
+  phone: string;
+  appointment_id: number | null;
+  appointment_code: string | null;
+  therapist_names: string;
+  appointment_date: string;
+  is_submitted: boolean;
+  sent_at: string | null;
+  created_at: string;
+}
+
+export interface PatientFeedbackItem {
+  id: number;
+  request_id: number | null;
+  patient_id: number;
+  patient_code: string;
+  appointment_id: number | null;
+  patient_name: string;
+  guardian_name: string;
+  therapist_name: string;
+  appointment_date: string;
+  overall_rating: number;
+  staff_rating: number;
+  therapy_rating: number;
+  average_rating: number;
+  comments: string;
+  submitted_at: string;
+}
+
+export interface PaginationMeta {
+  page: number;
+  per_page: number;
+  total: number;
+  pages: number;
 }

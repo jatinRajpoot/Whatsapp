@@ -15,7 +15,7 @@ import {
   Webhook,
 } from "lucide-react";
 import { apiRequest } from "@/lib/api";
-import { IntegrationSettings, TeamMember } from "@/types";
+import { ClinicSettings, IntegrationSettings, TeamMember } from "@/types";
 import { Avatar } from "./WhatsAppIcons";
 
 interface SettingsModuleProps {
@@ -26,10 +26,12 @@ interface SettingsModuleProps {
 }
 
 const ROLE_PERMISSIONS: Record<string, string[]> = {
-  Admin: ["Full API & Token Configuration", "Manage Team & RBAC", "Publish Automations", "Send Campaigns", "Chat Inbox"],
-  Manager: ["Publish Automations", "Send Campaigns", "Manage Templates", "View Analytics", "Chat Inbox"],
+  Admin: ["Full Clinic & API Settings", "Manage Teachers & Checklist Items", "Manage Team & RBAC", "Patients, Slots & Payments", "WhatsApp Suite"],
+  Receptionist: ["Enquiries & Patient Registration", "Slot Booking & Teacher Assignment", "Payments & PDF Slips", "Daily Checklist & Follow-ups", "WhatsApp Inbox"],
+  "Teacher/Therapist": ["View Assigned Appointments", "Update Attendance & Session Notes", "View Patient Profiles", "View Feedback Summary"],
+  Manager: ["Automations & Campaigns", "Templates & Analytics", "Enquiries & Follow-ups", "Chat Inbox"],
   Agent: ["Chat Inbox", "Manage Contacts", "Insert Approved Templates"],
-  Viewer: ["Read-Only Chat View", "View Analytics Reports"],
+  Viewer: ["Read-Only View", "View Analytics Reports"],
 };
 
 export function SettingsModule({
@@ -38,7 +40,32 @@ export function SettingsModule({
   onNotify,
   onLogout,
 }: SettingsModuleProps) {
-  const [tab, setTab] = useState<"api" | "profile" | "team">("api");
+  const [tab, setTab] = useState<"clinic" | "api" | "profile" | "team">("clinic");
+  const [clinicForm, setClinicForm] = useState<ClinicSettings>({
+    clinic_name: "",
+    clinic_address: "",
+    clinic_phone: "",
+    clinic_email: "",
+    clinic_reg_number: "",
+    currency: "INR",
+    receipt_prefix: "RCP",
+    patient_id_prefix: "PAT",
+    auto_create_patient_account: true,
+    send_welcome_whatsapp: true,
+    send_appointment_confirmation: true,
+    send_payment_receipt_whatsapp: false,
+    reminder_hours_before: 24,
+    followup_delay_hours: 24,
+    feedback_delay_hours: 2,
+    welcome_template_name: "clinic_patient_welcome",
+    appointment_template_name: "clinic_appointment_confirm",
+    reminder_template_name: "clinic_appointment_reminder",
+    followup_template_name: "clinic_first_session_followup",
+    feedback_template_name: "clinic_feedback_request",
+    payment_template_name: "clinic_payment_receipt",
+    public_app_url: "http://localhost:3000",
+  });
+  const [savingClinic, setSavingClinic] = useState(false);
   const [form, setForm] = useState<IntegrationSettings>({
     business_name: "",
     profile_status: "",
@@ -79,7 +106,26 @@ export function SettingsModule({
     apiRequest<{ members: TeamMember[] }>("/api/team")
       .then((res) => setTeam(res.members))
       .catch(() => {});
+    apiRequest<{ settings: ClinicSettings }>("/api/clinic/settings")
+      .then((res) => setClinicForm(res.settings))
+      .catch(() => {});
   }, []);
+
+  const handleSaveClinicSettings = async () => {
+    setSavingClinic(true);
+    try {
+      const res = await apiRequest<{ settings: ClinicSettings }>("/api/clinic/settings", {
+        method: "PUT",
+        body: JSON.stringify(clinicForm),
+      });
+      setClinicForm(res.settings);
+      onNotify("success", "Clinic & patient automation settings saved");
+    } catch (err: any) {
+      onNotify("error", err.message);
+    } finally {
+      setSavingClinic(false);
+    }
+  };
 
   const handleSaveSettings = async () => {
     setSaving(true);
@@ -204,8 +250,9 @@ export function SettingsModule({
           <div className="inline-flex rounded-lg bg-[#F0F2F5] p-1 border border-[#E9EDEF]">
             {(
               [
+                { id: "clinic", label: "Clinic & Patients" },
                 { id: "api", label: "WhatsApp API" },
-                { id: "profile", label: "Profile & Notifications" },
+                { id: "profile", label: "Profile & Hours" },
                 { id: "team", label: "Team & RBAC" },
               ] as const
             ).map((t) => (
@@ -236,6 +283,210 @@ export function SettingsModule({
 
       <div className="flex-1 overflow-y-auto p-4 sm:p-6 pb-20 md:pb-6">
         <div className="max-w-4xl mx-auto space-y-6">
+          {tab === "clinic" && (
+            <div className="space-y-5">
+              <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900">
+                    Clinic Profile & Receipt Header
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Printed on generated PDF payment slips and referenced in automated WhatsApp messages.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Clinic Name</label>
+                    <input
+                      type="text"
+                      value={clinicForm.clinic_name}
+                      onChange={(e) => setClinicForm({ ...clinicForm, clinic_name: e.target.value })}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Registration / GST No.</label>
+                    <input
+                      type="text"
+                      value={clinicForm.clinic_reg_number}
+                      onChange={(e) => setClinicForm({ ...clinicForm, clinic_reg_number: e.target.value })}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Clinic Phone</label>
+                    <input
+                      type="text"
+                      value={clinicForm.clinic_phone}
+                      onChange={(e) => setClinicForm({ ...clinicForm, clinic_phone: e.target.value })}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Clinic Email</label>
+                    <input
+                      type="email"
+                      value={clinicForm.clinic_email}
+                      onChange={(e) => setClinicForm({ ...clinicForm, clinic_email: e.target.value })}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Clinic Address</label>
+                    <input
+                      type="text"
+                      value={clinicForm.clinic_address}
+                      onChange={(e) => setClinicForm({ ...clinicForm, clinic_address: e.target.value })}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Currency Code</label>
+                    <input
+                      type="text"
+                      value={clinicForm.currency}
+                      onChange={(e) => setClinicForm({ ...clinicForm, currency: e.target.value.toUpperCase() })}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Receipt Prefix / Patient ID Prefix</label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={clinicForm.receipt_prefix}
+                        onChange={(e) => setClinicForm({ ...clinicForm, receipt_prefix: e.target.value.toUpperCase() })}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-mono"
+                        placeholder="RCP"
+                      />
+                      <input
+                        type="text"
+                        value={clinicForm.patient_id_prefix}
+                        onChange={(e) => setClinicForm({ ...clinicForm, patient_id_prefix: e.target.value.toUpperCase() })}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-mono"
+                        placeholder="PAT"
+                      />
+                    </div>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Public App URL (for Feedback Links)</label>
+                    <input
+                      type="text"
+                      value={clinicForm.public_app_url}
+                      onChange={(e) => setClinicForm({ ...clinicForm, public_app_url: e.target.value })}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-mono"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900">
+                    Automatic vs Manual Patient Account Creation
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Control whether converting an enquiry automatically creates a unique patient account and sends WhatsApp notifications.
+                  </p>
+                </div>
+                <div className="space-y-3">
+                  <label className="flex items-center justify-between gap-4 p-3 rounded-lg bg-slate-50 border border-slate-200 cursor-pointer">
+                    <div>
+                      <div className="text-sm font-medium text-slate-900">Enable Automatic Patient Account Creation</div>
+                      <div className="text-xs text-slate-500">Automatically generates Patient ID on enquiry conversion and blocks duplicates by phone number.</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={clinicForm.auto_create_patient_account}
+                      onChange={(e) => setClinicForm({ ...clinicForm, auto_create_patient_account: e.target.checked })}
+                      className="w-4 h-4 rounded border-slate-300 text-indigo-600"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between gap-4 p-3 rounded-lg bg-slate-50 border border-slate-200 cursor-pointer">
+                    <div>
+                      <div className="text-sm font-medium text-slate-900">Send Welcome WhatsApp Template on Registration</div>
+                      <div className="text-xs text-slate-500">Uses official approved template for business-initiated messages.</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={clinicForm.send_welcome_whatsapp}
+                      onChange={(e) => setClinicForm({ ...clinicForm, send_welcome_whatsapp: e.target.checked })}
+                      className="w-4 h-4 rounded border-slate-300 text-indigo-600"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between gap-4 p-3 rounded-lg bg-slate-50 border border-slate-200 cursor-pointer">
+                    <div>
+                      <div className="text-sm font-medium text-slate-900">Send Appointment Confirmation on Slot Booking</div>
+                      <div className="text-xs text-slate-500">Includes child name, date, time, service, and assigned therapist names.</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={clinicForm.send_appointment_confirmation}
+                      onChange={(e) => setClinicForm({ ...clinicForm, send_appointment_confirmation: e.target.checked })}
+                      className="w-4 h-4 rounded border-slate-300 text-indigo-600"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between gap-4 p-3 rounded-lg bg-slate-50 border border-slate-200 cursor-pointer">
+                    <div>
+                      <div className="text-sm font-medium text-slate-900">Send WhatsApp Receipt Notification After Payment</div>
+                      <div className="text-xs text-slate-500">Notifies parent/guardian with receipt number when payment is marked Paid.</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={clinicForm.send_payment_receipt_whatsapp}
+                      onChange={(e) => setClinicForm({ ...clinicForm, send_payment_receipt_whatsapp: e.target.checked })}
+                      className="w-4 h-4 rounded border-slate-300 text-indigo-600"
+                    />
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Reminder Before (Hours)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={clinicForm.reminder_hours_before}
+                      onChange={(e) => setClinicForm({ ...clinicForm, reminder_hours_before: Number(e.target.value) })}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">First Session Follow-up (Hours)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={clinicForm.followup_delay_hours}
+                      onChange={(e) => setClinicForm({ ...clinicForm, followup_delay_hours: Number(e.target.value) })}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Feedback Request Delay (Hours)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={clinicForm.feedback_delay_hours}
+                      onChange={(e) => setClinicForm({ ...clinicForm, feedback_delay_hours: Number(e.target.value) })}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end pt-2">
+                  <button
+                    type="button"
+                    disabled={savingClinic}
+                    onClick={handleSaveClinicSettings}
+                    className="px-5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold disabled:opacity-60"
+                  >
+                    {savingClinic ? "Saving..." : "Save Clinic Settings"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
           {tab === "api" && (
             <>
               {/* Connection Status Banner */}
@@ -626,6 +877,8 @@ export function SettingsModule({
                     className="px-3 py-2 rounded-lg border border-[#D1D7DB] text-sm bg-white"
                   >
                     <option value="Admin">Admin</option>
+                    <option value="Receptionist">Receptionist</option>
+                    <option value="Teacher/Therapist">Teacher/Therapist</option>
                     <option value="Manager">Manager</option>
                     <option value="Agent">Agent</option>
                     <option value="Viewer">Viewer</option>
@@ -659,6 +912,8 @@ export function SettingsModule({
                           className="px-2.5 py-1 rounded-md border border-[#D1D7DB] text-xs font-medium bg-white"
                         >
                           <option value="Admin">Admin</option>
+                          <option value="Receptionist">Receptionist</option>
+                          <option value="Teacher/Therapist">Teacher/Therapist</option>
                           <option value="Manager">Manager</option>
                           <option value="Agent">Agent</option>
                           <option value="Viewer">Viewer</option>

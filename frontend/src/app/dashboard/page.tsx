@@ -55,6 +55,46 @@ const TemplatesModule = dynamic(
   () => import("@/components/TemplatesModule").then((m) => m.TemplatesModule),
   { loading: ModuleFallback, ssr: false }
 );
+const ClinicDashboardModule = dynamic(
+  () => import("@/components/ClinicDashboardModule").then((m) => m.ClinicDashboardModule),
+  { loading: ModuleFallback, ssr: false }
+);
+const EnquiriesModule = dynamic(
+  () => import("@/components/EnquiriesModule").then((m) => m.EnquiriesModule),
+  { loading: ModuleFallback, ssr: false }
+);
+const PatientsModule = dynamic(
+  () => import("@/components/PatientsModule").then((m) => m.PatientsModule),
+  { loading: ModuleFallback, ssr: false }
+);
+const TeachersModule = dynamic(
+  () => import("@/components/TeachersModule").then((m) => m.TeachersModule),
+  { loading: ModuleFallback, ssr: false }
+);
+const AppointmentsModule = dynamic(
+  () => import("@/components/AppointmentsModule").then((m) => m.AppointmentsModule),
+  { loading: ModuleFallback, ssr: false }
+);
+const PaymentsModule = dynamic(
+  () => import("@/components/PaymentsModule").then((m) => m.PaymentsModule),
+  { loading: ModuleFallback, ssr: false }
+);
+const ChecklistModule = dynamic(
+  () => import("@/components/ChecklistModule").then((m) => m.ChecklistModule),
+  { loading: ModuleFallback, ssr: false }
+);
+const FollowUpsModule = dynamic(
+  () => import("@/components/FollowUpsModule").then((m) => m.FollowUpsModule),
+  { loading: ModuleFallback, ssr: false }
+);
+const FeedbackModule = dynamic(
+  () => import("@/components/FeedbackModule").then((m) => m.FeedbackModule),
+  { loading: ModuleFallback, ssr: false }
+);
+const WhatsAppHistoryModule = dynamic(
+  () => import("@/components/WhatsAppHistoryModule").then((m) => m.WhatsAppHistoryModule),
+  { loading: ModuleFallback, ssr: false }
+);
 import {
   Contact,
   Conversation,
@@ -67,7 +107,7 @@ import {
 export default function DashboardPage() {
   const router = useRouter();
   const [user, setUser] = useState<UserAccount | null>(null);
-  const [activeSection, setActiveSection] = useState<NavSection>("chats");
+  const [activeSection, setActiveSection] = useState<NavSection>("clinic_dashboard");
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<number | null>(null);
   const [contacts, setContacts] = useState<Contact[]>([]);
@@ -294,13 +334,40 @@ export default function DashboardPage() {
             }
           }}
           unreadTotal={unreadTotal}
-          businessName={settings?.business_name || user?.name || "Apex Commerce"}
+          businessName={settings?.business_name || user?.name || "CareBridge Clinic"}
+          userRole={user?.role || "Admin"}
           connectionStatus={settings?.connection_status || "Connected"}
           whatsappMode={user?.whatsapp_mode || "demo"}
           onLogout={handleLogout}
         />
 
-        <main className="flex-1 flex min-w-0 h-full overflow-hidden pb-[56px] md:pb-0">
+        <main className="flex-1 flex min-w-0 h-full overflow-hidden pb-[58px] md:pb-0">
+          {activeSection === "clinic_dashboard" && (
+            <ClinicDashboardModule onNavigate={setActiveSection} onNotify={notify} />
+          )}
+
+          {activeSection === "enquiries" && <EnquiriesModule onNotify={notify} />}
+
+          {activeSection === "patients" && <PatientsModule onNotify={notify} />}
+
+          {activeSection === "appointments" && <AppointmentsModule onNotify={notify} />}
+
+          {activeSection === "teachers" && <TeachersModule onNotify={notify} />}
+
+          {activeSection === "payments" && <PaymentsModule mode="payments" onNotify={notify} />}
+
+          {activeSection === "payment_slips" && <PaymentsModule mode="slips" onNotify={notify} />}
+
+          {activeSection === "checklist" && <ChecklistModule onNotify={notify} />}
+
+          {activeSection === "followups" && <FollowUpsModule onNotify={notify} />}
+
+          {activeSection === "feedback" && <FeedbackModule onNotify={notify} />}
+
+          {activeSection === "wa_history" && (
+            <WhatsAppHistoryModule onNavigate={setActiveSection} onNotify={notify} />
+          )}
+
           {(activeSection === "chats" ||
             activeSection === "groups" ||
             activeSection === "communities" ||

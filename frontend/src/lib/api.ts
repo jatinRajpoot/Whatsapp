@@ -116,3 +116,31 @@ export function formatLastSeen(iso: string | null | undefined): string {
   if (Number.isNaN(d.getTime())) return "Offline";
   return `Last seen ${formatListTimestamp(iso)} at ${formatTime(iso)}`;
 }
+
+export function formatCurrency(amount: number | string | null | undefined, currency = "INR"): string {
+  const num = Number(amount || 0);
+  if (currency === "INR") {
+    return `INR ${num.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
+  return `${currency} ${num.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+export async function fetchAuthenticatedBlob(path: string): Promise<Blob> {
+  const token = getAuthToken();
+  const headers: Record<string, string> = {};
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+  const res = await fetch(`${API_BASE}${path}`, { headers });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || `Failed to load file (${res.status})`);
+  }
+  return res.blob();
+}
+
+export function getTodayISO(): string {
+  const d = new Date();
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+}
